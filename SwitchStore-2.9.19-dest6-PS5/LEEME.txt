@@ -1,0 +1,29 @@
+Switch Store / Action Man 2.9.19-dest6 · Modificación experimental del 28/12/2026
+Aplicación original de DoctorXGR. Versión nativa GPL-3.0-or-later.
+https://github.com/DoctorXGR/switch-store/tree/d713ac2b789988f43ac82258433f006466c0a8af/native
+
+Espera a que terminen las descargas activas. Cierra la tienda. Guarda copia de tu carpeta PPSA99422 fuera de homebrew.
+Copia PPSA99422 completa en /data/homebrew/. Si ya tenías la 2.9.19, asegúrate de reemplazar eboot.bin y switchd.elf juntos.
+Comprueba que el indicador de la tienda muestre 2.9.19-dest6. Una actualización oficial puede sustituir este cambio.
+
+En dest6 reinicia la consola tras copiar los archivos para que no siga activo el servicio anterior. Conserva tu torbox.key.
+La transferencia de TorBox usa la redirección HTTPS oficial. El registro del servicio muestra el código HTTP, número de redirecciones y resultado de curl sin imprimir la clave. En caso de fallo, busca las líneas TorBox en /data/switchstore/service.log.
+El explorador prueba otro método de lectura. Si no puede listar una carpeta, busca subcarpetas conocidas existentes, incluida mariachii/roms. En ese caso la lista puede ser parcial. Se mantiene la escritura manual.
+
+TorBox es opcional. En la PS5 crea /data/switchstore/torbox.key como texto plano, solo tu clave API en una línea, sin comillas, sin BOM y sin extensión .txt. Mantenla privada. Quien tenga acceso a ese archivo podrá usar tu cuenta. Para desactivarlo, elimina el archivo y vuelve a abrir la ficha.
+Abre la ficha con la consola conectada. Las filas TORBOX indican dominios reconocidos. La tienda comprueba el estado del servidor al confirmar y envía el enlace a TorBox solo si está disponible. Se aplican las condiciones, cuotas y límites de tu cuenta. La primera consulta puede tardar mientras se actualiza una ficha antigua. Los enlaces originales de descarga directa siguen disponibles cuando los admite la tienda. Si TorBox falla, selecciona manualmente una opción directa disponible.
+Se admiten enlaces de un solo archivo. La espera de preparación es de unos diez minutos más los tiempos de red. Cancelar en PS5 no elimina una tarea ya enviada a TorBox. No se buscan enlaces en páginas externas. Usa solo archivos que tengas derecho a descargar.
+Se han desactivado los envíos automáticos de diagnóstico del servicio y se han ajustado los reintentos de transferencia. No se garantiza más velocidad. Pruebas con API simulada, sin cuenta real ni consola.
+
+El explorador lee las carpetas desde la aplicación y consulta el servicio como respaldo. L1 y R1 pasan página.
+La ruta inicial es /data/prosperoeden/roms y /data/prosperoeden/updates. Izquierda y derecha cambian cada ruta sin listar /data. Cuadrado abre el teclado. Triángulo acepta una ruta escrita.
+Al elegir una descarga, abre Juego (ROM) o Actualizaciones y DLC con X.
+Usa la cruceta para recorrer las carpetas, X para entrar, Triángulo para elegir la carpeta abierta y Círculo para volver.
+En la pantalla Guardar en, Círculo cancela. Solo Iniciar descarga con X confirma.
+Elige subcarpetas existentes en /data o /mnt/usb0 a /mnt/usb7. No se crean carpetas personalizadas.
+Para ProsperoEden selecciona roms y updates dentro de la carpeta de archivos que uses en el emulador.
+Se recuerdan los destinos durante la sesión. Los temporales y la vista Biblioteca de la tienda conservan las rutas originales.
+La clasificación de juegos y extras dentro de archivos comprimidos usa las reglas originales de la tienda.
+No desconectes el disco mientras se escribe. Prueba primero con archivos pequeños y carpetas vacías.
+Si el servicio externo no responde tras 10 segundos, se intenta el interno. En modo interno mantén la tienda abierta.
+Pruebas locales de controles y validación de rutas. Sin probar en PS5.
