@@ -38,7 +38,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 
-#define SVC_VERSION "2.9.19-dest6"
+#define SVC_VERSION "2.9.19-dest7"
 #define ROMSLAB "https://romslab.com"
 #ifndef UPDATE_API_URL
 #define UPDATE_API_URL "https://api.github.com/repos/DoctorXGR/switch-store/releases/latest"
@@ -4500,6 +4500,8 @@ static int resolve_dlarchive(const char* share_url, volatile int* cancel, char* 
 }
 
 /* ---- download with libcurl ---- */
+static int dl_file_magic_ok(const char *);
+#include "transfer7.h"
 
 typedef struct {
     int fd;
@@ -4507,6 +4509,7 @@ typedef struct {
     long long base;      /* bytes already in the part file */
     long long written;
     long long total;
+    writer7 writer;
     int truncate_on_200;
     int first_header_done;
     int restarted;
@@ -4584,15 +4587,8 @@ static size_t dl_write(char* data, size_t size, size_t n, void* ud) {
         d->written = 0;
         d->job->got = 0;
     }
-    size_t off = 0;
-    while (off < len) {
-        ssize_t w = write(d->fd, data + off, len - off);
-        if (w <= 0) {
-            if (errno == EINTR) continue;
-            d->write_errno = errno ? errno : EIO;
-            return 0;
-        }
-        off += (size_t)w;
+    if(!store7(&d->writer,data,len)){
+        d->write_errno=d->writer.error;return 0;
     }
     d->written += (long long)len;
     d->job->got = d->base + d->written;
@@ -4755,6 +4751,11 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     char doh_ips[8][48];
     int doh_n = 0;
     int doh_tried = 0;
+    struct stat existing;
+    if(via_tb && !j->cancel && !j->paused && fallback_name && *fallback_name &&
+        (stat(part,&existing)!=0 || existing.st_size==0) && parallel7(j,url,part,&known_total)){
+        attempt=8;
+    }
     while (attempt < 8) {
         if (j->cancel) { snprintf(err, errcap, "cancelled"); return -1; }
         if (j->paused) {
@@ -4835,7 +4836,11 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
             curl_easy_setopt(c, CURLOPT_RANGE, rng);
         }
         if(!via_tb)cookies_apply_browser(c, try_url);
-        CURLcode rc = curl_easy_perform(c);
+        meter7 meter={.id=j->id,.streams=1,.start=now_ms()};meter.last=meter.start;
+        d.writer=(writer7){.fd=fd,.pos=-1,.buf=malloc(BLOCK7),.meter=&meter};
+        CURLcode rc=d.writer.buf?curl_easy_perform(c):CURLE_OUT_OF_MEMORY;
+        if(!flush7(&d.writer)){d.write_errno=d.writer.error;rc=CURLE_WRITE_ERROR;}
+        free(d.writer.buf);tick7(&meter,1);
         long status = d.status;
         long hops=0;
         if(via_tb){
@@ -4857,6 +4862,9 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
         if(via_tb && rc==CURLE_OK && !hops && status==200){
             if(!have)unlink(part);
             snprintf(err,errcap,"TorBox: la API no redirigio al archivo (HTTP 200)");return -1;
+        }
+        if(d.write_errno && d.write_errno!=ENOSPC && d.write_errno!=EDQUOT){
+            snprintf(err,errcap,"Error de escritura (%d)",d.write_errno);return -1;
         }
         if (d.write_errno == ENOSPC || d.write_errno == EDQUOT) {
             snprintf(err, errcap, "not enough free space on the console - download stopped");

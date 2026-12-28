@@ -1,0 +1,63 @@
+name: ActionMan dest7
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SRC: SwitchStore-2.9.19-dest6-PS5/SwitchStore-2.9.19-dest6-Fuentes
+      BASE: SwitchStore-2.9.19-dest6-PS5
+      PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang-18 lld-18 zlib1g-dev libcurl4-openssl-dev openssl zip python3
+          wget -q https://apt.llvm.org/llvm.sh -O /tmp/llvm.sh
+          chmod +x /tmp/llvm.sh
+          sudo /tmp/llvm.sh 21
+          echo /usr/lib/llvm-21/bin >> "$GITHUB_PATH"
+      - name: Test range downloads on local HTTPS fixture
+        working-directory: ${{ env.SRC }}
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Local range fixture' -addext 'basicConstraints=critical,CA:TRUE' -keyout ca7.key -out ca7.crt
+          openssl req -new -newkey rsa:2048 -nodes -keyout test7.key -subj '/CN=127.0.0.1' -out test7.csr
+          printf 'subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > test7.ext
+          openssl x509 -req -in test7.csr -CA ca7.crt -CAkey ca7.key -CAcreateserial -out test7.crt -days 1 -extfile test7.ext
+          cc -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 tests/integration7.c -lcurl -o testserver7
+          python3 tests/integration7.py
+          rm -f ca7.key ca7.crt ca7.srl test7.key test7.crt test7.csr test7.ext result7.part testserver7
+      - name: Install PS5 SDK
+        run: |
+          curl -fL --retry 3 https://github.com/ps5-payload-dev/pacbrew-repo/releases/download/v0.41.1/ps5-payload-dev.tar.gz -o /tmp/pacbrew.tar.gz
+          sudo tar -xzf /tmp/pacbrew.tar.gz -C /
+          test -x "$PS5_PAYLOAD_SDK/bin/prospero-clang"
+      - name: Compile native app and service
+        working-directory: ${{ env.SRC }}
+        run: |
+          bash native/build-service.sh
+          bash native/build.sh
+      - name: Package verifiable binaries
+        run: |
+          mkdir -p dist/PPSA99422/sce_sys dist/PPSA99422/sce_module
+          pkg="$SRC/native/package/PPSA99422"
+          cp "$pkg"/eboot.bin "$pkg"/switchd.elf "$pkg"/updater.elf dist/PPSA99422/
+          cp "$pkg/sce_sys/param.json" dist/PPSA99422/sce_sys/
+          cp "$BASE/PPSA99422/sce_sys/icon0.png" dist/PPSA99422/sce_sys/
+          cp "$BASE/PPSA99422/sce_module/libc.prx" dist/PPSA99422/sce_module/
+          cp -r "$SRC/LICENSES" dist/
+          strings dist/PPSA99422/eboot.bin | grep '2.9.19-dest7'
+          strings dist/PPSA99422/switchd.elf | grep '2.9.19-dest7'
+          printf 'dest7: pruebas HTTPS en Actions; sin pruebas en consola. Instalar PPSA99422 y conservar torbox.key. perf7 en service.log.\n' > dist/LEEME.txt
+          (cd dist && zip -qr ../SwitchStore-2.9.19-dest7-PS5.zip PPSA99422 LICENSES LEEME.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SwitchStore-2.9.19-dest7-PS5
+          path: SwitchStore-2.9.19-dest7-PS5.zip
+          if-no-files-found: error
