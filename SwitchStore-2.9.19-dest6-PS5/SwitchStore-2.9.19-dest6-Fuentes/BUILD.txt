@@ -1,0 +1,1 @@
+Use upstream native/build-service.sh and native/build.sh per native/README.md. Merge built eboot.bin and switchd.elf into the native v2.9.19 release. Local Windows cross-build scripts included for reference. Pacbrew v0.41.1, Zig 0.14.1, llvm-mingw, zlib 1.3.2. For the controller test place the native tree under store/ and compile test.c with store/native/src/json.c.

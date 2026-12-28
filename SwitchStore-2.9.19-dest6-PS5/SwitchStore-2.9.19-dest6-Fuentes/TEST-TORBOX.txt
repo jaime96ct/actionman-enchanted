@@ -1,0 +1,1 @@
+Place native under store/. Create tb-fixture/torbox.key containing test-only-test-only (fake key). Compile tbtest6.c and store/native/service/vendor/cjson/cJSON.c with clang and run. All calls are mocked.

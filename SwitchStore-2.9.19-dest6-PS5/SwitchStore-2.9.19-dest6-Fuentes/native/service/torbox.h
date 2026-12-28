@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Host candidates from the public TorBox list. Recheck status before submitting.
+#define TB_GET cJSON_GetObjectItemCaseSensitive
+static const char* tb_domain(const char *url) {
+    static const char *names[]={"pixeldrain.com","pixeldrain.dev","mega.nz","mega.io","mega.co.nz",
+        "mediafire.com","1fichier.com","gofile.io","datanodes.to","buzzheavier.com","bzzhr.to","bzzhr.co",
+        "vikingfile.com","vikingf1le.us.to","vik1ngfile.site","datavaults.co","akirabox.to","akirabox.com",
+        "megaup.net","archive.org","drive.google.com","drive.usercontent.google.com","dropbox.com",
+        "krakenfiles.com","4shared.com","4s.io","send.cm","send.now","uploadhaven.com","filefactory.com",
+        "qiwi.gg","swisstransfer.com","drop.download","sendspace.com","transfer.it","uploady.io","uploady.to",
+        "hubdrive.space","hubdrive.tips","hubdrive.pics","driveseed.org","hubcloud.foo","hubcloud.cx","hubcloud.ist",NULL};
+    if (!url || strpbrk(url,"\\\r\n\t ")) return NULL;
+    const char *h=!strncasecmp(url,"https://",8)?url+8:!strncasecmp(url,"http://",7)?url+7:NULL;
+    if(!h) return NULL;
+    size_t n=strcspn(h,"/?#");
+    if(!n || n>253 || h[n]!='/') return NULL;
+    for(size_t k=0;k<n;k++) if(!isalnum((unsigned char)h[k]) && h[k]!='.' && h[k]!='-') return NULL;
+    for(int i=0;names[i];i++){
+        size_t z=strlen(names[i]);
+        if(n>=z && (n==z || h[n-z-1]=='.') && !strncasecmp(h+n-z,names[i],z)) return names[i];
+    }
+    return NULL;
+}
+static int tb_online(cJSON *list,const char *domain){
+    cJSON *row,*d;
+    if(!domain || !cJSON_IsArray(list)) return 0;
+    cJSON_ArrayForEach(row,list) if(cJSON_IsTrue(TB_GET(row,"status"))){
+        cJSON_ArrayForEach(d,TB_GET(row,"domains"))
+            if(cJSON_IsString(d) && !strcasecmp(domain,d->valuestring))return 1;
+    }
+    return 0;
+}
+static void tb_choices(cJSON *arr,int enabled){
+    for(int i=cJSON_GetArraySize(arr)-1;i>=0;i--){
+        cJSON *o=cJSON_GetArrayItem(arr,i);
+        const char *domain=enabled?tb_domain(js(o,"url")):NULL;
+        if(domain){
+            cJSON *alt=cJSON_Duplicate(o,1);
+            if(alt){
+                char host[40];snprintf(host,sizeof host,"TorBox %s",domain);
+                cJSON_DeleteItemFromObjectCaseSensitive(alt,"host");
+                if(!cJSON_AddStringToObject(alt,"host",host) || !cJSON_InsertItemInArray(arr,i+1,alt)) cJSON_Delete(alt);
+            }
+        }
+        if(!host_console_ok(js(o,"host"))) cJSON_DeleteItemFromArray(arr,i);
+    }
+}
+static void tb_clear(char *p,size_t n){volatile char *v=p;while(n--)*v++=0;}
+static int tb_key(char *out){
+    FILE *f=fopen(DATA_ROOT "/torbox.key","rb");
+    if(!f)return 0;
+    size_t n=fread(out,1,160,f);
+    int ok=!ferror(f) && n<160;
+    fclose(f);
+    while(n && isspace((unsigned char)out[n-1]))n--;
+    if(!ok || n<16 || n>128)return 0;
+    out[n]=0;
+    for(size_t i=0;i<n;i++)if(!isalnum((unsigned char)out[i]) && out[i]!='-' && out[i]!='_')return 0;
+    return 1;
+}
+static int tb_enabled(void){char k[161];int ok=tb_key(k);tb_clear(k,sizeof k);return ok;}
+#ifndef TB_TEST
+static cJSON *tb_api(const char *key,const char *path,const char *link,char *err,size_t cap){
+    char url[600],auth[192];
+    snprintf(url,sizeof url,"https://api.torbox.app/v1/api/webdl/%s",path);
+    snprintf(auth,sizeof auth,"Authorization: Bearer %s",key);
+    CURL *c=curl_new();
+    struct curl_slist *headers=curl_slist_append(NULL,auth);
+    membuf_t m={0};m.max=2*1024*1024;
+    char *form=NULL,*encoded=NULL;
+    long http=0;cJSON *root=NULL;
+    if(c && headers){
+        curl_common(c,link?45:18);
+        curl_easy_setopt(c,CURLOPT_FOLLOWLOCATION,0L);
+        curl_easy_setopt(c,CURLOPT_URL,url);
+        if(*key)curl_easy_setopt(c,CURLOPT_HTTPHEADER,headers);
+        curl_easy_setopt(c,CURLOPT_WRITEFUNCTION,mem_write);
+        curl_easy_setopt(c,CURLOPT_WRITEDATA,&m);
+        if(link){
+            encoded=curl_easy_escape(c,link,0);
+            if(!encoded || !(form=malloc(strlen(encoded)+6)))goto finish;
+            sprintf(form,"link=%s",encoded);
+            curl_easy_setopt(c,CURLOPT_POSTFIELDS,form);
+        }
+        if(curl_easy_perform(c)==CURLE_OK){
+            curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&http);
+            if(m.data)root=cJSON_ParseWithLength(m.data,m.len);
+        }
+    }
+finish:
+    if(c){curl_easy_reset(c);curl_dispose(c);}
+    curl_slist_free_all(headers);curl_free(encoded);free(form);free(m.data);
+    tb_clear(auth,sizeof auth);tb_clear(url,sizeof url);
+    if(http<200 || http>=300 || !cJSON_IsTrue(TB_GET(root,"success"))){
+        snprintf(err,cap,"TorBox: %s",http==401 || http==403?"revisa clave y plan":http==429?"limite temporal":!http?"sin respuesta del servicio":!strcmp(js(root,"error"),"UNSUPPORTED_SITE")?"enlace no compatible":"peticion rechazada, revisa tu cuenta");
+        cJSON_Delete(root);return NULL;
+    }
+    return root;
+}
+#endif
+static long long tb_id(cJSON *obj,const char *field){
+    cJSON *v=TB_GET(obj,field);
+    if(cJSON_IsNumber(v) && v->valuedouble>=0 && v->valuedouble<9e15)return (long long)v->valuedouble;
+    if(cJSON_IsString(v) && *v->valuestring && strlen(v->valuestring)<=15 && !v->valuestring[strspn(v->valuestring,"0123456789")])return strtoll(v->valuestring,NULL,10);
+    return -1;
+}
+static int tb_resolve(const char *url,volatile int *cancel,char *out,size_t size,char *name,size_t namesize,char *err,size_t cap){
+    char key[161]={0},path[512]={0};
+    const char *domain=tb_domain(url);
+    cJSON *r=NULL,*data;int ok=0;
+    snprintf(err,cap,"TorBox: revisa torbox.key o el enlace");
+    if(!domain || !tb_key(key) || *cancel)goto done;
+    r=tb_api("","hosters",NULL,err,cap);
+    if(!r)goto done;
+    if(!tb_online(TB_GET(r,"data"),domain)){snprintf(err,cap,"TorBox: servidor no disponible");goto done;}
+    cJSON_Delete(r);r=NULL;
+    if(*cancel)goto done;
+    r=tb_api(key,"createwebdownload",url,err,cap);
+    if(!r)goto done;
+    data=TB_GET(r,"data");
+    long long id=tb_id(data,"webdownload_id");
+    if(id<0)id=tb_id(data,"web_id");
+    if(id<0)id=tb_id(data,"id");
+    if(id<0){snprintf(err,cap,"TorBox: falta identificador");goto done;}
+    long long file=-1;
+    int failures=0;
+    for(int i=0;i<120 && !*cancel;i++){
+        cJSON_Delete(r);r=NULL;
+        if(i)for(int j=0;j<50 && !*cancel;j++)usleep(100000);
+        if(*cancel)goto done;
+        snprintf(path,sizeof path,"myitem?id=%lld&bypass_cache=true&files=true",id);
+        r=tb_api(key,path,NULL,err,cap);
+        if(!r){if(++failures>=3)goto done;continue;}
+        failures=0;
+        data=TB_GET(r,"data");
+        if(cJSON_IsArray(data)){
+            cJSON *item,*match=NULL;
+            cJSON_ArrayForEach(item,data)if(tb_id(item,"id")==id){match=item;break;}
+            data=match;
+        }
+        if(tb_id(data,"id")!=id)continue;
+        const char *state=js(data,"download_state");
+        if(!strcasecmp(state,"error") || !strcasecmp(state,"failed")){snprintf(err,cap,"TorBox: fallo en origen");goto done;}
+        if(!cJSON_IsTrue(TB_GET(data,"download_present")) && !cJSON_IsTrue(TB_GET(data,"download_finished")) && strcasecmp(state,"completed") && strcasecmp(state,"cached"))continue;
+        cJSON *files=TB_GET(data,"files");
+        if(cJSON_GetArraySize(files)>1){snprintf(err,cap,"TorBox: elige un enlace de un solo archivo");goto done;}
+        cJSON *f=cJSON_GetArrayItem(files,0);
+        file=tb_id(f,"id");
+        if(file>=0){
+            if(*js(f,"name"))snprintf(name,namesize,"%s",js(f,"name"));
+            break;
+        }
+    }
+    if(file<0 || *cancel){snprintf(err,cap,"TorBox: sigue pendiente, revisa tu cuenta");goto done;}
+    cJSON_Delete(r);
+    r=NULL;
+    // Keep only numeric IDs in the job. The key is used only on the API request.
+    int n=snprintf(out,size,"web_id=%lld&file_id=%lld",id,file);
+    ok=n>0 && (size_t)n<size;
+done:
+    cJSON_Delete(r);tb_clear(key,sizeof key);tb_clear(path,sizeof path);return ok;
+}
+
+static int tb_request_url(const char *ids,char *out,size_t cap){
+    char k[161]={0};int n=-1;
+    if(tb_key(k))n=snprintf(out,cap,"https://api.torbox.app/v1/api/webdl/requestdl?token=%s&%s&redirect=true",k,ids);
+    tb_clear(k,sizeof k);
+    return n>0 && (size_t)n<cap;
+}
