@@ -21,6 +21,68 @@ static const char* tb_domain(const char *url) {
     }
     return NULL;
 }
+static int lab22(const char *u){
+    return !strncasecmp(u,"https://romslab.com/",20)||!strncasecmp(u,"https://www.romslab.com/",24);
+}
+static int target22(const char *u){
+    if(strncasecmp(u,"https://",8)||strpbrk(u,"\\\r\n\t "))return 0;
+    return tb_domain(u)!=NULL || !strncasecmp(u,"https://filekeeper.net/",23) ||
+           !strncasecmp(u,"https://www.filekeeper.net/",27) || !strncasecmp(u,"https://share.zip/",18);
+}
+static int wrapped22(const char *url,char *out,size_t cap){
+    const char *q=strchr(url,'?');
+    if(!q||!lab22(url))return 0;
+    for(q++;*q;){
+        size_t len=strcspn(q,"&#");
+        const char *v=memchr(q,'=',len);
+        if(v && ((v-q==3&&!strncasecmp(q,"url",3))||(v-q==4&&!strncasecmp(q,"link",4))||
+                 (v-q==6&&!strncasecmp(q,"target",6))||(v-q==8&&!strncasecmp(q,"redirect",8)))){
+            size_t j=0;
+            for(v++;v<q+len;v++){
+                unsigned char c=*v;
+                if(c=='%'){
+                    if(v+2>=q+len || !isxdigit((unsigned char)v[1]) || !isxdigit((unsigned char)v[2]))return 0;
+                    char b[3]={v[1],v[2],0};c=(unsigned char)strtol(b,NULL,16);v+=2;
+                }
+                if(c<=32||c==127||j+1>=cap)return 0;
+                out[j++]=(char)c;
+            }
+            out[j]=0;return target22(out);
+        }
+        if(q[len]!='&')break;
+        q+=len+1;
+    }
+    return 0;
+}
+#ifndef TB_TEST
+static int tb_cancel_check(void*,curl_off_t,curl_off_t,curl_off_t,curl_off_t);
+/* Only inspect first-party redirects; never forward credentials or follow arbitrary URLs. */
+static int redirect22(const char *u,char *out,size_t cap,int ms,volatile int *cancel){
+    if(ms<100||strpbrk(u,"\\\r\n\t ")||(!lab22(u)&&strncasecmp(u,"https://datanodes.to/",21)&&strncasecmp(u,"https://www.datanodes.to/",25)))return 0;
+    CURL *c=curl_new();if(!c)return 0;
+    curl_common(c,3);
+    curl_easy_setopt(c,CURLOPT_FOLLOWLOCATION,0L);
+    curl_easy_setopt(c,CURLOPT_NOBODY,1L);
+    curl_easy_setopt(c,CURLOPT_TIMEOUT_MS,(long)ms);
+    curl_easy_setopt(c,CURLOPT_URL,u);
+    if(cancel){
+        curl_easy_setopt(c,CURLOPT_NOPROGRESS,0L);
+        curl_easy_setopt(c,CURLOPT_XFERINFOFUNCTION,tb_cancel_check);
+        curl_easy_setopt(c,CURLOPT_XFERINFODATA,(void*)cancel);
+    }
+    CURLcode rc=curl_easy_perform(c);
+    long status=0;char *to=NULL;int ok=0;
+    curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status);
+    curl_easy_getinfo(c,CURLINFO_REDIRECT_URL,&to);
+    if(!rc && status>=300 && status<400 && to && strlen(to)<cap && target22(to) && strcmp(to,u)){
+        if(lab22(u)||(tb_domain(to)&&!strcmp(tb_domain(to),"datanodes.to"))){
+            strcpy(out,to);ok=1;
+        }
+    }
+    slog("redirect22 source=%s http=%ld curl=%d accepted=%d",lab22(u)?"lab":"datanodes",status,(int)rc,ok);
+    curl_easy_reset(c);curl_dispose(c);return ok;
+}
+#endif
 static int tb_online(cJSON *list,const char *domain){
     cJSON *row,*d;
     if(!domain || !cJSON_IsArray(list)) return 0;
@@ -144,6 +206,11 @@ static int tb_resolve(const char *url,volatile int *cancel,char *out,size_t size
     if(!tb_online(TB_GET(r,"data"),domain)){snprintf(err,cap,"TorBox: servidor no disponible");goto done;}
     cJSON_Delete(r);r=NULL;
     if(*cancel)goto done;
+#ifndef TB_TEST
+    char final22[2400];
+    if(!strcmp(domain,"datanodes.to") && redirect22(url,final22,sizeof final22,2500,cancel))url=final22;
+    if(*cancel)goto done;
+#endif
     if(report)report(ctx,"TorBox: solicitando archivo...");
     r=tb_api(key,"createwebdownload",url,err,cap,cancel);
     long long id=-1;

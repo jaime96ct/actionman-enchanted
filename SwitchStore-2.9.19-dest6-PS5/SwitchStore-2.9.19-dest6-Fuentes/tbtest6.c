@@ -35,6 +35,14 @@ static cJSON *tb_api(const char *key,const char *path,const char *link,char *err
 #include "native/service/torbox.h"
 int main(void){
     assert(tb_enabled());
+    char target[512];
+    assert(wrapped22("https://romslab.com/go?x=1&url=https%3A%2F%2Ffilekeeper.net%2Fdemo",target,sizeof target));
+    assert(!strcmp(target,"https://filekeeper.net/demo"));
+    assert(!wrapped22("https://romslab.com/go?url=https://filekeeper.net.evil.org/demo",target,sizeof target));
+    assert(!wrapped22("https://romslab.com/go?url=https://filekeeper.net/%00abc",target,sizeof target));
+    assert(!target22("https://localhost/a"));
+    assert(!target22("https://filekeeper.net@evil.org/a"));
+    assert(target22("https://datanodes.to/example"));
     assert(!tb_domain("https://gofile.io.evil.org/a"));
     assert(!tb_domain("https://bad@gofile.io/a"));
     assert(!tb_domain("https://filekeeper.net/a"));
