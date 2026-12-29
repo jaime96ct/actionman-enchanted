@@ -1,4 +1,4 @@
-name: Switchd startup diagnostic
+name: Minimal file write diagnostic
 on:
   push:
     branches: [diag/switchd-dest24-startup]
@@ -28,27 +28,16 @@ jobs:
           curl -fL --retry 3 https://github.com/ps5-payload-dev/pacbrew-repo/releases/download/v0.41.1/ps5-payload-dev.tar.gz -o /tmp/pacbrew.tar.gz
           sudo tar -xzf /tmp/pacbrew.tar.gz -C /
           test -x "$PS5_PAYLOAD_SDK/bin/prospero-clang"
-      - name: Compile standalone service
-        working-directory: ${{ env.SRC }}
-        run: |
-          bash native/build-service.sh
-          cp native/package/PPSA99422/switchd.elf "$GITHUB_WORKSPACE/switchd.elf"
-      - name: Verify startup markers and inspect runtime dependencies
+      - name: Build and verify minimal diagnostic
         run: |
           set -eu
-          readelf -h -l -d switchd.elf > elf-info.txt
-          grep -E 'NEEDED|Entry point|Machine:' elf-info.txt || true
-          strings switchd.elf > markers.txt
-          grep -F 'switchd-boot24.log' markers.txt
-          grep -F 'ready accept loop' markers.txt
-          grep -F 'mode=external' markers.txt
-          grep -F '2.9.19-dest24' markers.txt
-          sha256sum switchd.elf > SHA256.txt
+          "$PS5_PAYLOAD_SDK/bin/prospero-clang" -Os -Wall -Wextra -Werror "$SRC/native/check24.c" -o check24.elf
+          ls -l check24.elf
+          readelf -h -d check24.elf | grep -E 'NEEDED|Entry point|Machine:'
+          strings check24.elf | grep -F '/data/check24.txt'
+          test "$(stat -c %s check24.elf)" -lt 1048576
       - uses: actions/upload-artifact@v4
         with:
-          name: switchd-dest24-diagnostico
-          path: |
-            switchd.elf
-            elf-info.txt
-            SHA256.txt
+          name: check24-minimo
+          path: check24.elf
           if-no-files-found: error
