@@ -21,6 +21,10 @@ static cJSON *tb_api(const char *key,const char *path,const char *link,char *err
     calls++;
     if(!strcmp(path,"hosters"))return cJSON_Parse(mode==1?"{\"data\":[]}":"{\"data\":[{\"status\":true,\"domains\":[\"gofile.io\"]}]}");
     assert(!strcmp(key,"test-only-test-only"));
+    if(mode>=8 && !strcmp(path,"createwebdownload")){snprintf(err,cap,"TorBox crear HTTP 500: DOWNLOAD_SERVER_ERROR");return NULL;}
+    if(mode>=8 && strstr(path,"mylist?")){
+        return cJSON_Parse(mode==8?"{\"data\":[{\"id\":7,\"original_url\":\"https://gofile.io/d/demo2\",\"download_state\":\"completed\"},{\"id\":42,\"original_url\":\"https://gofile.io/d/demo\",\"download_state\":\"downloading\"}]}":"{\"data\":[{\"id\":42,\"original_url\":\"https://gofile.io/d/demo\",\"download_state\":\"failed (host)\"},{\"id\":77,\"original_url\":\"https://gofile.io/d/demo2\",\"download_state\":\"completed\"}]}");
+    }
     if(!strcmp(path,"createwebdownload")){assert(link);return cJSON_Parse("{\"data\":{\"webdownload_id\":\"42\"}}");}
     if(strstr(path,"myitem?")){polls++;if(mode==5){*cancel=1;return NULL;}if(mode==6 || (mode==7 && fake_ms<720000))return cJSON_Parse("{\"data\":{\"id\":42,\"download_state\":\"downloading\"}}");}
     if(mode==3)return cJSON_Parse("{\"data\":{\"id\":42,\"download_state\":\"failed\"}}");
@@ -59,6 +63,14 @@ int main(void){
         if(mode==5)assert(cancel && !strcmp(err,"cancelled") && polls==1);
         if(mode==6)assert(polls==366 && strstr(err,"pendiente") && fake_ms==3600000);
     }
+    for(mode=8;mode<=9;mode++){
+        volatile int cancel=0;char url[256]={0},file[100]={0},err[120]={0};calls=polls=reports=0;
+        int ok=tb_resolve("https://gofile.io/d/demo",&cancel,url,sizeof url,file,sizeof file,err,sizeof err,report,NULL);
+        assert(calls==3+polls);
+        if(mode==8)assert(ok && !strcmp(url,"web_id=42&file_id=0"));
+        else assert(!ok && !polls && strstr(err,"DOWNLOAD_SERVER_ERROR"));
+    }
+    puts("OK: 500 recovery only on exact URL, no duplicate creation");
     const char *old=DATA_ROOT "/job1.part", *other=DATA_ROOT "/job2.part";
     FILE *f=fopen(old,"wb");assert(f);fputs("old download bytes",f);fclose(f);
     f=fopen(other,"wb");assert(f);fputs("another active file",f);fclose(f);

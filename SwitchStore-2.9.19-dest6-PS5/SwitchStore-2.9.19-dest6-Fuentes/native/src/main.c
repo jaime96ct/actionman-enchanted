@@ -37,7 +37,7 @@
 #include "audio.h"
 #include "brand_am.h"
 
-#define APP_VERSION "2.9.19-dest20"
+#define APP_VERSION "2.9.19-dest21"
 #define SERVICE_BASE "http://127.0.0.1:34279"
 /* The title's own package is mounted read-only at /app0 on every loader
    (ShadowMountPlus, fake apps), so the bundled payloads live there. /data is
@@ -130,7 +130,7 @@ typedef struct {
 } option_t;
 
 typedef struct {
-    int id, media, installed;
+    int id, media, installed, next_source;
     char title[230], date[16], formats[32], cover[320];
     char source[40];
     option_t opts[MAX_OPTIONS];
@@ -861,6 +861,7 @@ static int thread_main(void* arg) {
                 d->id = jint(jget(root, "id"), j->a);
                 d->media = jint(jget(root, "media"), 0);
                 d->installed = jbool(jget(root, "installed"), 0);
+                d->next_source=jint(jget(root,"nextSource"),0);
                 snprintf(d->title, sizeof d->title, "%s", jstr(jget(root, "title"), ""));
                 snprintf(d->date, sizeof d->date, "%.10s", jstr(jget(root, "date"), ""));
                 snprintf(d->formats, sizeof d->formats, "%s", jstr(jget(root, "formats"), "NSP"));
@@ -2866,7 +2867,7 @@ static void draw_service_starting(void) {
         uint32_t col = ((uint32_t)alpha << 24) | 0xFFFFFFu;
         ui_circle(px, py, 3.6f, col);
     }
-    ui_text_center(F_H1, 960, 408, app.inproc_started ? "Servicio interno" : "Iniciando tienda (dest20)", C_TEXT);
+    ui_text_center(F_H1, 960, 408, app.inproc_started ? "Servicio interno" : "Iniciando tienda (dest21)", C_TEXT);
     if (app.svc_err[0]) {
         ui_text_center(F_SM, 960, 482, app.svc_err, C_AMBER);
         ui_text_center(F_SMALL, 960, 518,
@@ -3431,7 +3432,8 @@ static void draw_detail(void) {
                                     ? "Startingβ€¦"
                                     : (d->nopts == 0 && !loading_opts ? "Retry" : "Download");
         hints[nh++] = (hint_t){BTN_CROSS, BTN_NONE, cross_lbl};
-        if (d->nopts > 0) hints[nh++] = (hint_t){BTN_DPAD, BTN_NONE, "Choose link"};
+        if (d->nopts > 0) hints[nh++] = (hint_t){BTN_DPAD, BTN_NONE, "Elegir"};
+        hints[nh++] = (hint_t){BTN_TRIANGLE, BTN_NONE, d->next_source?"Otra ficha":"Actualizar ficha"};
         hints[nh++] = (hint_t){BTN_CIRCLE, BTN_NONE, "Back"};
         hints[nh++] = (hint_t){BTN_OPTIONS, BTN_NONE, "Library"};
         hints[nh++] = (hint_t){BTN_SQUARE, BTN_NONE, "Downloads"};
@@ -4274,6 +4276,15 @@ static void handle_detail_input(void) {
         return;
     }
     if (g_hits[PB_START]) { open_library(); return; }
+    if(g_hits[PB_Y] && !job_active_now() && !app.job_post_pending && !app.detail_pending && !app.detail_need && !app.autotest_mode){
+        int target=app.d.next_source?app.d.next_source:app.detail_id;
+        app.start_dl_queued=0;app.opt_sel=0;app.job_id=0;
+        app.job_state[0]=app.job_err[0]=app.job_msg[0]=app.job_saved[0]=0;
+        memset(&app.d,0,sizeof app.d);
+        app.d.id=app.detail_id=target;
+        request_detail_ex(target,1);
+        return;
+    }
     if (g_hits[PB_DOWN] || g_hits[PB_UP]) app.start_dl_queued = 0;
     if (app.d.nopts > 0 && !job_active_now()) {
         if (g_hits[PB_DOWN]) { if (app.opt_sel < app.d.nopts - 1) app.opt_sel++; }

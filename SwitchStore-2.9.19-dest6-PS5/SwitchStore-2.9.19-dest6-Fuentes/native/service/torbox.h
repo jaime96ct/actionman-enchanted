@@ -146,9 +146,32 @@ static int tb_resolve(const char *url,volatile int *cancel,char *out,size_t size
     if(*cancel)goto done;
     if(report)report(ctx,"TorBox: solicitando archivo...");
     r=tb_api(key,"createwebdownload",url,err,cap,cancel);
-    if(!r)goto done;
+    long long id=-1;
+    if(!r){
+        if(*cancel || !strstr(err,"HTTP 5"))goto done;
+        if(report)report(ctx,"TorBox: buscando el mismo enlace en tu cuenta...");
+        char diagnostic[192]={0};
+        r=tb_api(key,"mylist?limit=100&offset=0&bypass_cache=true",NULL,diagnostic,sizeof diagnostic,cancel);
+        if(!r || *cancel)goto done;
+        cJSON *item,*list=TB_GET(r,"data");
+        if(!cJSON_IsArray(list))goto done;
+        int rank=0;
+        cJSON_ArrayForEach(item,list){
+            if(strcmp(js(item,"original_url"),url))continue;
+            const char *st=js(item,"download_state");
+            if(!strncasecmp(st,"failed",6)||!strcasecmp(st,"expired")||!strcasecmp(st,"missing")||
+               !strcasecmp(st,"error")||!strncasecmp(st,"cancel",6))continue;
+            int score=(cJSON_IsTrue(TB_GET(item,"download_present"))||!strcasecmp(st,"cached")||!strcasecmp(st,"completed"))?2:
+                (!strcasecmp(st,"downloading")||!strcasecmp(st,"queued")||!strcasecmp(st,"processing"))?1:0;
+            long long candidate=tb_id(item,"id");
+            if(candidate>=0 && score>rank){rank=score;id=candidate;}
+        }
+        if(id<0)goto done;
+        err[0]=0;
+        if(report)report(ctx,"TorBox: enlace recuperado sin duplicar la descarga");
+    }
     data=TB_GET(r,"data");
-    long long id=tb_id(data,"webdownload_id");
+    if(id<0)id=tb_id(data,"webdownload_id");
     if(id<0)id=tb_id(data,"web_id");
     if(id<0)id=tb_id(data,"id");
     if(id<0){snprintf(err,cap,"TorBox: falta identificador");goto done;}
@@ -190,7 +213,7 @@ static int tb_resolve(const char *url,volatile int *cancel,char *out,size_t size
         if(!strcasecmp(state,"cancelled") || !strcasecmp(state,"canceled")){
             snprintf(err,cap,"TorBox: cancelado en origen");goto done;
         }
-        if(!strcasecmp(state,"error") || !strcasecmp(state,"failed")){snprintf(err,cap,"TorBox: fallo en origen");goto done;}
+        if(!strcasecmp(state,"error") || !strncasecmp(state,"failed",6) || !strcasecmp(state,"expired") || !strcasecmp(state,"missing")){snprintf(err,cap,"TorBox: fallo en origen");goto done;}
         if(!cJSON_IsTrue(TB_GET(data,"download_present")) && !cJSON_IsTrue(TB_GET(data,"download_finished")) && strcasecmp(state,"completed") && strcasecmp(state,"cached"))continue;
         phase="esperando ID de archivo";
         cJSON *files=TB_GET(data,"files");

@@ -38,7 +38,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 
-#define SVC_VERSION "2.9.19-dest20"
+#define SVC_VERSION "2.9.19-dest21"
 #define ROMSLAB "https://romslab.com"
 #ifndef UPDATE_API_URL
 #define UPDATE_API_URL "https://api.github.com/repos/DoctorXGR/switch-store/releases/latest"
@@ -3150,7 +3150,7 @@ static char* compose_detail_json(int gid, int media_id, const char* title, const
     cJSON_AddStringToObject(root, "cover", cover ? cover : "");
     cJSON_AddStringToObject(root, "source", src_label(gid_src(gid)));
     cJSON_AddBoolToObject(root, "installed", is_installed(gid));
-    cJSON_AddNumberToObject(root,"dest20Hosts",1);
+    cJSON_AddNumberToObject(root,"dest21Hosts",1);
     cJSON_AddNumberToObject(root, "cacheV", atoi(DETAIL_CACHE_V));
     cJSON_AddItemToObject(root, "options", opts);
     char* out = cJSON_PrintUnformatted(root);
@@ -3189,7 +3189,7 @@ static char* build_game_detail_ex(int gid, int refresh, int* status_out, vcurl_t
     snprintf(cache_path, sizeof cache_path, POSTS_DIR "/%d.json", gid);
     if (!refresh) {
         char* cached = read_detail_cache(cache_path);
-        if(cached && !vc && tb_enabled() && !strstr(cached,"\"dest20Hosts\"")){free(cached);cached=NULL;}
+        if(cached && !vc && tb_enabled() && !strstr(cached,"\"dest21Hosts\"")){free(cached);cached=NULL;}
         if (cached) {
             if (detail_json_ok(cached)) { *status_out = 200; return cached; }
             slog("detail: discarding corrupt cache for %d", gid);
@@ -3283,6 +3283,33 @@ static char* build_game_detail_ex(int gid, int refresh, int* status_out, vcurl_t
     return out;
 }
 
+/* Match the complete title, keeping numbers, edition words and non-ASCII bytes.
+   Only navigate between records; never merge files or assume compatibility. */
+static void title21(const char *title,char *key){
+    char buf[512];html_unescape(title,buf,sizeof buf);
+    int j=0;
+    for(const unsigned char *p=(const unsigned char*)buf;*p && j<511;p++)
+        if(isalnum(*p)||*p>=128)key[j++]=(char)tolower(*p);
+    key[j]=0;
+}
+static int next21(int id){
+    int next=0,first=0;
+    pthread_mutex_lock(&g_cat_lock);
+    game_t *cur=find_game_locked(id);
+    if(cur){
+        char a[512],b[512];title21(cur->title,a);
+        for(int i=0;a[0] && i<g_ngames;i++){
+            int other=g_games[i].wp_id;
+            if(other<=0||other==id)continue;
+            title21(g_games[i].title,b);
+            if(strcmp(a,b))continue;
+            if(!first||other<first)first=other;
+            if(other>id&&(!next||other<next))next=other;
+        }
+    }
+    pthread_mutex_unlock(&g_cat_lock);
+    return next?next:first;
+}
 static char* build_game_detail_json(int wp_id, int refresh, int* status_out) {
     return build_game_detail_ex(wp_id, refresh, status_out, NULL);
 }
@@ -4515,7 +4542,7 @@ static int resolve_dlarchive(const char* share_url, volatile int* cancel, char* 
 /* ---- download with libcurl ---- */
 static int dl_file_magic_ok(const char *);
 #include "transfer7.h"
-/* dest20: tune only new file-transfer sockets, before the TCP handshake. */
+/* dest21: tune only new file-transfer sockets, before the TCP handshake. */
 static int receive_buffer11(void *user, curl_socket_t fd, curlsocktype purpose) {
     (void)user;
     if (purpose != CURLSOCKTYPE_IPCXN) return CURL_SOCKOPT_OK;
@@ -4809,7 +4836,7 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     int doh_n = 0;
     int doh_tried = 0;
     slog("seq18 job=%d streams=1 block=%d temp=%s",j->id,BLOCK7,DL_DIR);
-    if(via_tb)slog("TorBox: single transfer (dest20), buffered writes enabled");
+    if(via_tb)slog("TorBox: single transfer (dest21), buffered writes enabled");
     while (attempt < 8) {
         if (j->cancel) { snprintf(err, errcap, "cancelled"); return -1; }
         if (j->paused) {
@@ -7190,6 +7217,9 @@ static void handle_api(int fd, const char* method, const char* path, const char*
         if (parsed) {
             cJSON_DeleteItemFromObjectCaseSensitive(parsed, "installed");
             cJSON_AddBoolToObject(parsed, "installed", is_installed(wp_id));
+            int alternate=next21(wp_id);
+            cJSON_AddNumberToObject(parsed,"nextSource",alternate);
+            slog("sources21 wp=%d alternate=%d refresh=%d",wp_id,alternate,refresh);
             /* also reorder options from older cached pages (written before
                game-first ordering existed) */
             cJSON* popts = cJSON_GetObjectItemCaseSensitive(parsed, "options");
