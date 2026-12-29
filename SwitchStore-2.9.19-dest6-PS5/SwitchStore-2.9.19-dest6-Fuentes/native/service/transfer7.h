@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // One worker owns the output descriptor. curl_multi serializes all callbacks.
 #define BLOCK7 1048576
-typedef struct {long long start,last,bytes,previous,write_ms;int id,streams;} meter7;
+typedef struct {long long start,last,bytes,previous,write_ms;int id,streams,lane;} meter7;
 static void tick7(meter7 *m,int end){
     long long t=now_ms(),dt=t-m->last;
     if(!end && dt<10000)return;
-    if(dt>0)slog("perf7 job=%d streams=%d rx_KiBs=%lld received=%lld dt_ms=%lld write_ms=%lld elapsed_ms=%lld",
-        m->id,m->streams,(m->bytes-m->previous)*1000/1024/dt,m->bytes,dt,m->write_ms,t-m->start);
+    if(dt>0)slog("perf7 job=%d streams=%d rx_KiBs=%lld received=%lld dt_ms=%lld write_ms=%lld elapsed_ms=%lld lane=%d",
+        m->id,m->streams,(m->bytes-m->previous)*1000/1024/dt,m->bytes,dt,m->write_ms,t-m->start,m->lane);
     m->last=t;m->write_ms=0;m->previous=m->bytes;
 }
 typedef struct {int fd,error;unsigned char *buf;size_t used;long long pos;meter7 *meter;} writer7;
