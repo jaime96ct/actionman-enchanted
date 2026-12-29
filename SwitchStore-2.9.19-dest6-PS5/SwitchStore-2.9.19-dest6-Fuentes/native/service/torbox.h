@@ -65,7 +65,7 @@ static int tb_cancel_check(void *arg,curl_off_t dt,curl_off_t dn,curl_off_t ut,c
     (void)dt;(void)dn;(void)ut;(void)un;
     return *(volatile int *)arg != 0;
 }
-static cJSON *tb_api(const char *key,const char *path,const char *link,char *err,size_t cap,volatile int *cancel){
+static cJSON *tb_once(long *status,const char *key,const char *path,const char *link,char *err,size_t cap,volatile int *cancel){
     char url[600],auth[192];
     snprintf(url,sizeof url,"https://api.torbox.app/v1/api/webdl/%s",path);
     snprintf(auth,sizeof auth,"Authorization: Bearer %s",key);
@@ -101,13 +101,29 @@ finish:
     if(c){curl_easy_reset(c);curl_dispose(c);}
     curl_slist_free_all(headers);curl_free(encoded);free(form);free(m.data);
     tb_clear(auth,sizeof auth);tb_clear(url,sizeof url);
+    *status=http;
     if(*cancel){snprintf(err,cap,"cancelled");cJSON_Delete(root);return NULL;}
     if(code!=CURLE_OK || http<200 || http>=300 || !cJSON_IsTrue(TB_GET(root,"success"))){
-        slog("TorBox API: HTTP %ld curl %d",http,(int)code);
-        snprintf(err,cap,"TorBox: %s",http==401 || http==403?"revisa clave y plan":http==429?"limite temporal":!http?"sin respuesta del servicio":!strcmp(js(root,"error"),"UNSUPPORTED_SITE")?"enlace no compatible":"peticion rechazada, revisa tu cuenta");
+        const char *reason=root?js(root,"error"):"";
+        size_t z=strlen(reason);
+        if(z<2 || z>56 || strspn(reason,"ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")!=z || (*key && strstr(reason,key)))reason="";
+        const char *phase=link?"crear":!strcmp(path,"hosters")?"servidores":"estado";
+        const char *hint=http==401||http==403?"acceso denegado":http==429?"limite temporal":http>=500?"error del servidor":!http?"sin respuesta":"peticion fallida";
+        slog("TorBox API: HTTP %ld curl %d fase=%s error=%s",http,(int)code,phase,reason);
+        snprintf(err,cap,"TorBox %s HTTP %ld: %s",phase,http,*reason?reason:hint);
         cJSON_Delete(root);return NULL;
     }
     return root;
+}
+/* Never replay a creation POST with uncertain outcome. myitem already retries. */
+static cJSON *tb_api(const char *key,const char *path,const char *link,char *err,size_t cap,volatile int *cancel){
+    for(int attempt=0;attempt<3 && !*cancel;attempt++){
+        long status=0;
+        cJSON *res=tb_once(&status,key,path,link,err,cap,cancel);
+        if(res || link || strcmp(path,"hosters") || status<500 || status>=600 || attempt==2)return res;
+        for(int tick=0;tick<(20<<attempt) && !*cancel;tick++)usleep(100000);
+    }
+    snprintf(err,cap,"cancelled");return NULL;
 }
 #endif
 static long long tb_id(cJSON *obj,const char *field){

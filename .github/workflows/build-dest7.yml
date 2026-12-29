@@ -1,4 +1,4 @@
-name: ActionMan dest19
+name: ActionMan dest20
 on:
   push:
     branches: [main]
@@ -79,12 +79,12 @@ jobs:
           cp -r "$SRC/LICENSES" dist/
           strings dist/PPSA99422/switchd.elf | grep -F '/mnt/usb0/ActionMan-temp'
           strings dist/PPSA99422/switchd.elf | grep -F 'seq18 job='
-          strings dist/PPSA99422/eboot.bin | grep '2.9.19-dest19'
-          strings dist/PPSA99422/switchd.elf | grep '2.9.19-dest19'
-          printf 'dest19: requiere USB0 para temporales en /mnt/usb0/ActionMan-temp. Extraccion con izquierda/derecha: WFM 7-Zip (helper activo), Libarchive o Manual (conserva comprimido en esa carpeta). FileKeeper secuencial, una conexion, bloques de 1 MiB. Ver seq18 y perf7. Conservar torbox.key.\n' > dist/LEEME.txt
-          (cd dist && zip -qr ../SwitchStore-2.9.19-dest19-PS5.zip PPSA99422 LICENSES LEEME.txt)
+          strings dist/PPSA99422/eboot.bin | grep '2.9.19-dest20'
+          strings dist/PPSA99422/switchd.elf | grep '2.9.19-dest20'
+          printf 'dest20: requiere USB0 para temporales en /mnt/usb0/ActionMan-temp. Extraccion con izquierda/derecha: WFM 7-Zip (helper activo), Libarchive o Manual (conserva comprimido en esa carpeta). FileKeeper secuencial, una conexion, bloques de 1 MiB. Ver seq18 y perf7. Conservar torbox.key.\n' > dist/LEEME.txt
+          (cd dist && zip -qr ../SwitchStore-2.9.19-dest20-PS5.zip PPSA99422 LICENSES LEEME.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: SwitchStore-2.9.19-dest19-PS5
-          path: SwitchStore-2.9.19-dest19-PS5.zip
+          name: SwitchStore-2.9.19-dest20-PS5
+          path: SwitchStore-2.9.19-dest20-PS5.zip
           if-no-files-found: error
