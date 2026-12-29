@@ -38,7 +38,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 
-#define SVC_VERSION "2.9.19-dest14"
+#define SVC_VERSION "2.9.19-dest15"
 #define ROMSLAB "https://romslab.com"
 #ifndef UPDATE_API_URL
 #define UPDATE_API_URL "https://api.github.com/repos/DoctorXGR/switch-store/releases/latest"
@@ -4502,7 +4502,7 @@ static int resolve_dlarchive(const char* share_url, volatile int* cancel, char* 
 /* ---- download with libcurl ---- */
 static int dl_file_magic_ok(const char *);
 #include "transfer7.h"
-/* dest14: tune only new file-transfer sockets, before the TCP handshake. */
+/* dest15: tune only new file-transfer sockets, before the TCP handshake. */
 static int receive_buffer11(void *user, curl_socket_t fd, curlsocktype purpose) {
     (void)user;
     if (purpose != CURLSOCKTYPE_IPCXN) return CURL_SOCKOPT_OK;
@@ -4792,7 +4792,7 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     int doh_n = 0;
     int doh_tried = 0;
     int tried13=0;
-    if(via_tb)slog("TorBox: single transfer (dest14), buffered writes enabled");
+    if(via_tb)slog("TorBox: single transfer (dest15), buffered writes enabled");
     while (attempt < 8) {
         if (j->cancel) { snprintf(err, errcap, "cancelled"); return -1; }
         if (j->paused) {
@@ -5285,6 +5285,7 @@ static void tb_job_report(void *ctx, const char *msg) {
     pthread_mutex_unlock(&g_jobs_lock);
     slog("job %d: %s", j->id, msg);
 }
+#include "usb15.h"
 static void* job_thread_main(void* arg) {
     job_t* j = (job_t*)arg;
     int job_id = j->id;
@@ -5293,6 +5294,11 @@ static void* job_thread_main(void* arg) {
 
     /* Job IDs restart with the service. Only retries within THIS worker may
        reuse its partial; a new worker never inherits bytes from an old job. */
+    if(!usb15_ready("/mnt","/mnt/usb0",DL_DIR,job_id)){
+        slog("usb15 job=%d unavailable path=%s errno=%d",job_id,DL_DIR,errno);
+        job_fail(j,"USB0 no montado o sin escritura. Comprueba /mnt/usb0");return NULL;
+    }
+    slog("usb15 job=%d temp=%s",job_id,DL_DIR);
     char stale_part[600];
     snprintf(stale_part, sizeof stale_part, DL_DIR "/job%d.part", job_id);
     int fresh = fresh_part(stale_part);
@@ -7494,7 +7500,7 @@ int switchd_main(void) {
     mkdir_p(DATA_ROOT);
     mkdir_p(COVERS_DIR);
     mkdir_p(POSTS_DIR);
-    mkdir_p(DL_DIR);
+    /* USB staging is checked for each job, including hot-plug. */
     mkdir_p(EGL_ROOT);
     mkdir_p(EGL_ROMS);
     mkdir_p(EGL_UPD);
@@ -7524,7 +7530,7 @@ int switchd_main(void) {
 
     slog("switchd %s starting", SVC_VERSION);
 
-    sweep_download_dir();
+    /* Only clean our own job slot after USB validation. */
     /* User destination folders are not a temporary download cache. */
     migrate_eglantine_layout();
     cleanup_legacy_switchstore();

@@ -20,7 +20,7 @@
 #define POSTS_DIR DATA_ROOT "/posts"
 #endif
 #ifndef DL_DIR
-#define DL_DIR DATA_ROOT "/downloads"
+#define DL_DIR "/mnt/usb0/ActionMan-temp"
 #endif
 #ifndef LIB_FILE
 #define LIB_FILE DATA_ROOT "/library.tsv"
