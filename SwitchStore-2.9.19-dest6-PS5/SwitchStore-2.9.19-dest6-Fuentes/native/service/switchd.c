@@ -38,7 +38,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 
-#define SVC_VERSION "2.9.19-dest23"
+#define SVC_VERSION "2.9.19-dest24"
 #define ROMSLAB "https://romslab.com"
 #ifndef UPDATE_API_URL
 #define UPDATE_API_URL "https://api.github.com/repos/DoctorXGR/switch-store/releases/latest"
@@ -3173,7 +3173,7 @@ static char* compose_detail_json(int gid, int media_id, const char* title, const
     cJSON_AddStringToObject(root, "cover", cover ? cover : "");
     cJSON_AddStringToObject(root, "source", src_label(gid_src(gid)));
     cJSON_AddBoolToObject(root, "installed", is_installed(gid));
-    cJSON_AddNumberToObject(root,"dest23Hosts",1);
+    cJSON_AddNumberToObject(root,"dest24Hosts",1);
     cJSON_AddNumberToObject(root, "cacheV", atoi(DETAIL_CACHE_V));
     cJSON_AddItemToObject(root, "options", opts);
     char* out = cJSON_PrintUnformatted(root);
@@ -3671,7 +3671,7 @@ typedef struct {
     int thread_started;
     int thread_running; /* 1 until the worker wrapper has fully returned */
     char rom_dir[240], upd_dir[240];
-    int extract_mode;
+    int extract_mode, restored24;
 } job_t;
 
 #define MAX_JOBS 12
@@ -4584,7 +4584,7 @@ static int resolve_dlarchive(const char* share_url, volatile int* cancel, char* 
 /* ---- download with libcurl ---- */
 static int dl_file_magic_ok(const char *);
 #include "transfer7.h"
-/* dest23: tune only new file-transfer sockets, before the TCP handshake. */
+/* dest24: tune only new file-transfer sockets, before the TCP handshake. */
 static int receive_buffer11(void *user, curl_socket_t fd, curlsocktype purpose) {
     (void)user;
     if (purpose != CURLSOCKTYPE_IPCXN) return CURL_SOCKOPT_OK;
@@ -4634,6 +4634,7 @@ static size_t dl_header(char* data, size_t size, size_t n, void* ud) {
     if (!strncmp(line, "HTTP/", 5)) {
         char* sp = strchr(line, ' ');
         d->status = sp ? atol(sp + 1) : 0;
+        d->range_start_known=0;
         d->ctype[0]=d->disposition[0]=0;
         d->first_header_done = 1;
         if (d->status == 200 && d->base > 0 && !d->restarted) d->truncate_on_200 = 1;
@@ -4677,7 +4678,7 @@ static size_t dl_write(char* data, size_t size, size_t n, void* ud) {
        not open it (Pokemon Let's Go Eevee on FileKeeper). Discard them. */
     if (d->status != 200 && d->status != 206) return len;
     if(!strncmp(d->job->host,"TorBox ",7) && (contains_ci(d->ctype,"application/json") || contains_ci(d->ctype,"text/html")))return len;
-    if (d->status == 206 && d->range_start_known && d->range_start != d->base) {
+    if (d->status == 206 && ((!d->range_start_known && d->base>0) || (d->range_start_known && d->range_start != d->base))) {
         d->range_mismatch = 1;
         return len;
     }
@@ -4878,7 +4879,7 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     int doh_n = 0;
     int doh_tried = 0;
     slog("seq18 job=%d streams=1 block=%d temp=%s",j->id,BLOCK7,DL_DIR);
-    if(via_tb)slog("TorBox: single transfer (dest23), buffered writes enabled");
+    if(via_tb)slog("TorBox: single transfer (dest24), buffered writes enabled");
     while (attempt < 8) {
         if (j->cancel) { snprintf(err, errcap, "cancelled"); return -1; }
         if (j->paused) {
@@ -5154,16 +5155,24 @@ static int is_archive_name(const char* name) {
 }
 
 /* Move a file across the same /data filesystem, with a copy fallback. */
-static int move_file(const char* from, const char* to) {
-    if (rename(from, to) == 0) return 0;
+static int move24(const char* from, const char* dest,job_t *job) {
+    const char *to=dest;
+    char tmp[900];
+    if(job){
+        if(rename(from,dest)==0)return 0;
+        snprintf(tmp,sizeof tmp,"%s.am24-%d.part",dest,job->id);
+        to=tmp;
+    }
+    if (!job && rename(from, to) == 0) return 0;
     int in = open(from, O_RDONLY);
     if (in < 0) return -1;
-    int out = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int out = open(to, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0666);
     if (out < 0) { close(in); return -1; }
     char* buf = malloc(256 * 1024);
     if (!buf) { close(in); close(out); unlink(to); return -1; }
     int rc = 0;
     for (;;) {
+        if(job && job->cancel){rc=-1;break;}
         ssize_t n = read(in, buf, 256 * 1024);
         if (n < 0) { rc = -1; break; }
         if (n == 0) break;
@@ -5172,18 +5181,21 @@ static int move_file(const char* from, const char* to) {
             ssize_t w = write(out, buf + off, (size_t)(n - off));
             if (w <= 0) { rc = -1; break; }
             off += w;
+            if(job)job->got+=w;
         }
         if (rc != 0) break;
     }
     free(buf);
-    fsync(out);
+    if(fsync(out)!=0 && errno!=EINVAL && errno!=ENOTSUP)rc=-1;
     close(in);
-    close(out);
+    if(close(out)!=0)rc=-1;
+    if(job && !rc && (job->cancel||rename(tmp,dest)!=0))rc=-1;
     if (rc != 0) { unlink(to); return -1; }
     unlink(from);
     return 0;
 }
 
+static int move_file(const char *from,const char *to){return move24(from,to,NULL);}
 /* Remove the job's download artefacts: the archive/ROM copy we downloaded and
  * any partial file. Only .nsp/.xci/.nsz/.nup files stay, and only in
  * /data/eglantineps5/roms or /data/eglantineps5/updates. */
@@ -5356,6 +5368,7 @@ static void migrate_eglantine_layout(void) {
 #include "destinations.h"
 #include "folder_scan.h"
 #include "fresh_part.h"
+#include "queue24.h"
 static void tb_job_report(void *ctx, const char *msg) {
     job_t *j = ctx;
     pthread_mutex_lock(&g_jobs_lock);
@@ -5371,8 +5384,14 @@ static void* job_thread_main(void* arg) {
     slog("job %d start: wp=%d kind=%s host=%s url=%.120s", job_id, j->wp_id, j->kind, j->host, "[private]");
     if (j->cancel) { job_fail(j, "cancelled"); return NULL; }
 
-    /* Job IDs restart with the service. Only retries within THIS worker may
-       reuse its partial; a new worker never inherits bytes from an old job. */
+    if(j->restored24){
+        job_wait_if_paused(j);
+        for(int tries=0;!j->cancel && tries<60 && access("/mnt/usb0",F_OK)!=0;tries++)usleep(500000);
+        if(j->cancel){job_fail(j,"cancelled");return NULL;}
+        if(!destination_ok(j->rom_dir)||!destination_ok(j->upd_dir)){
+            job_fail(j,"Destino no disponible al recuperar");return NULL;
+        }
+    }
     const char *usb_error=usb17_check("/mnt/usb0",DL_DIR,job_id);
     if(usb_error){
         int code=errno;
@@ -5384,13 +5403,16 @@ static void* job_thread_main(void* arg) {
     slog("usb17 job=%d temp=%s write=ok",job_id,DL_DIR);
     char stale_part[600];
     snprintf(stale_part, sizeof stale_part, DL_DIR "/job%d.part", job_id);
-    int fresh = fresh_part(stale_part);
+    int fresh = j->restored24 ? 0 : fresh_part(stale_part);
     if (fresh < 0) {
         slog("job %d: stale partial cleanup failed (errno=%d)", job_id, errno);
         job_fail(j, "No se pudo limpiar el archivo temporal anterior");
         return NULL;
     }
     if (fresh > 0) slog("job %d: removed stale partial from previous session", job_id);
+    pthread_mutex_lock(&g_jobs_lock);
+    if(!j->cancel && !save24(j))slog("queue24 job=%d persistence unavailable",job_id);
+    pthread_mutex_unlock(&g_jobs_lock);
     char saved[260] = {0}, err[300] = {0};
     int rc=0;
     if(recover_ready10(j,saved,sizeof saved)){
@@ -5586,7 +5608,7 @@ unpack_ready:
     snprintf(archive_path, sizeof archive_path, DL_DIR "/%s", saved);
     pthread_mutex_lock(&g_jobs_lock);
     snprintf(j->saved_name, sizeof j->saved_name, "%s", saved);
-    if(j->extract_mode==3 && is_archive_name(saved)){
+    if(!is_rom_file(saved)){
         j->state=JS_DONE;
         j->dialog_opened=0;
         j->got=j->total;
@@ -5597,7 +5619,7 @@ unpack_ready:
     }
     j->state = JS_EXTRACTING;
     j->started_ms=now_ms();
-    snprintf(j->message, sizeof j->message, "Unpacking %s...", saved);
+    snprintf(j->message, sizeof j->message, "Copiando a la carpeta elegida");
     j->got = 0;
     {
         struct stat st;
@@ -5611,13 +5633,6 @@ unpack_ready:
         job_fail(j, "Carpeta no disponible. Comprueba el USB.");
         return NULL;
     }
-    /* remember what is already in both folders so only this job's new files get
-       mapped to its wp id (Library delete / installed bookkeeping) */
-    enum { PRE_MAX = 512 };
-    char (*before_roms)[200] = original ? calloc(PRE_MAX, 200) : NULL;
-    char (*before_upds)[200] = original ? calloc(PRE_MAX, 200) : NULL;
-    int before_roms_n = before_roms ? lib_scan_names(rom_dir, before_roms, PRE_MAX) : 0;
-    int before_upds_n = before_upds ? lib_scan_names(upd_dir, before_upds, PRE_MAX) : 0;
     /* A direct .nsp/.xci/.nsz/.nup download is not an archive: move it as-is,
        still routing an update-named file into updates/. */
     if (is_rom_file(saved)) {
@@ -5626,9 +5641,7 @@ unpack_ready:
         const char* target = is_upd ? upd_dir : rom_dir;
         char dest[760];
         snprintf(dest, sizeof dest, "%s/%s", target, saved);
-        if (move_file(archive_path, dest) != 0) {
-            free(before_roms);
-            free(before_upds);
+        if (move24(archive_path, dest,j) != 0) {
             cleanup_download_files(job_id, NULL);
             job_fail(j, "could not move the game into selected folder");
             return NULL;
@@ -5636,42 +5649,7 @@ unpack_ready:
         cleanup_download_files(job_id, saved);
         slog("job %d: moved %s -> %s", job_id, saved, dest);
         if (original) lib_map_add(j->wp_id, lib_dir_token(target), saved);
-    } else {
-        extract_req_t ex;
-        memset(&ex, 0, sizeof ex);
-        ex.archive_path = archive_path;
-        ex.dest_dir = rom_dir;
-        ex.update_dir = upd_dir;
-        ex.default_update = job_is_update;
-        ex.cancel = &j->cancel;
-        ex.done_bytes = &j->got;
-        ex.total_bytes = &j->total;
-        ex.report=tb_job_report;
-        ex.extract_mode=j->extract_mode;
-        ex.report_ctx=j;
-        rc = extract_archive(&ex);
-        /* Preserve the completed archive whenever extraction fails or the
-           worker is interrupted. Selecting the same source retries unpack. */
-        cleanup_download_files(job_id,rc==0?saved:NULL);
-        if(rc!=0)slog("job %d: completed archive retained: %s",job_id,archive_path);
-        j->dialog_opened = 0;
-        if (rc != 0) {
-            free(before_roms);
-            free(before_upds);
-            if (j->cancel) job_fail(j, "cancelled");
-            else {
-                if (!job_is_update && (strstr(ex.err, "emulator ROM dump") || strstr(ex.err, "did not contain")))
-                    catalog_exclude_dead(j->wp_id, ex.err);
-                job_fail(j, ex.err[0] ? ex.err : "extraction failed");
-            }
-            return NULL;
-        }
-        slog("job %d: unpacked %s -> %s + %s", job_id, saved, rom_dir, upd_dir);
-        if (before_roms) lib_record_new_files(j->wp_id, rom_dir, before_roms, before_roms_n);
-        if (before_upds) lib_record_new_files(j->wp_id, upd_dir, before_upds, before_upds_n);
     }
-    free(before_roms);
-    free(before_upds);
     if (original) add_library_entry(j->wp_id, j->title);
     pthread_mutex_lock(&g_jobs_lock);
     j->state = JS_DONE;
@@ -5690,6 +5668,7 @@ static void* job_thread(void* arg) {
     job_t* j = (job_t*)arg;
     job_thread_main(j);
     pthread_mutex_lock(&g_jobs_lock);
+    forget24(j);
     j->thread_running = 0;
     pthread_mutex_unlock(&g_jobs_lock);
     return NULL;
@@ -5768,6 +5747,7 @@ static int create_job(int wp_id, const char* title, const char* url, const char*
     slot->state = JS_NONE;
     snprintf(slot->message, sizeof slot->message, "Queued");
     int id = slot->id;
+    forget24(slot);
     if (pthread_create(&slot->thread, NULL, job_thread, slot) != 0) {
         slot->used = 0;
         slot->thread_running = 0;
@@ -5781,6 +5761,22 @@ static int create_job(int wp_id, const char* title, const char* url, const char*
     return id;
 }
 
+static void restore24(void){
+    pthread_mutex_lock(&g_jobs_lock);
+    for(int i=0;i<MAX_JOBS;i++){
+        job_t *j=&g_jobs[i];
+        if(!read24(i,j)||job_by_id_locked(j->id))continue;
+        if(j->id>g_job_seq)g_job_seq=j->id;
+        j->extract_mode=3;j->started_ms=now_ms();j->used=1;j->thread_running=1;
+        j->state=j->paused?JS_PAUSED:JS_DOWNLOADING;
+        snprintf(j->message,sizeof j->message,"Recuperando descarga...");
+        if(pthread_create(&j->thread,NULL,job_thread,j)!=0){
+            j->thread_running=0;j->state=JS_FAILED;
+            snprintf(j->error,sizeof j->error,"No se pudo recuperar el trabajo");
+        }else{j->thread_started=1;pthread_detach(j->thread);slog("queue24 recovered job=%d",j->id);}
+    }
+    pthread_mutex_unlock(&g_jobs_lock);
+}
 static cJSON* job_json_locked(job_t* j) {
     cJSON* o = cJSON_CreateObject();
     cJSON_AddNumberToObject(o, "id", j->id);
@@ -7042,6 +7038,11 @@ static void handle_api(int fd, const char* method, const char* path, const char*
         return;
     }
     if (!strcmp(path, "/api/shutdown")) {
+        pthread_mutex_lock(&g_jobs_lock);
+        int busy24=0;
+        for(int i=0;i<MAX_JOBS;i++)if(g_jobs[i].thread_running)busy24=1;
+        pthread_mutex_unlock(&g_jobs_lock);
+        if(busy24){respond_err(fd,409,"Descargas activas");return;}
         cJSON* o = cJSON_CreateObject();
         cJSON_AddBoolToObject(o, "ok", 1);
         respond_json(fd, 200, o);
@@ -7059,6 +7060,11 @@ static void handle_api(int fd, const char* method, const char* path, const char*
         cJSON* o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "service", "switchd");
         cJSON_AddStringToObject(o, "version", SVC_VERSION);
+#ifdef SWITCHD_INPROC
+        cJSON_AddBoolToObject(o,"external24",0);
+#else
+        cJSON_AddBoolToObject(o,"external24",1);
+#endif
         pthread_mutex_lock(&g_cat_lock);
         /* The catalogue is NOT gated on verification: a crawled game is visible
            immediately (check 0/3 pending, 1 verified) and only games proved
@@ -7362,6 +7368,7 @@ static void handle_api(int fd, const char* method, const char* path, const char*
         job_t* j = job_by_id_locked(id);
         if (j) {
             j->cancel = 1;
+            forget24(j);
             j->paused = 0;
             if (j->state == JS_BROWSER || j->state == JS_PAUSED || j->state == JS_NONE) {
                 j->state = JS_CANCELLED;
@@ -7384,6 +7391,7 @@ static void handle_api(int fd, const char* method, const char* path, const char*
             int s = j->state;
             if (s == JS_NONE || s == JS_BROWSER || s == JS_DOWNLOADING || s == JS_PAUSED) {
                 j->paused = 1;
+                if(j->state!=JS_NONE)save24(j);
                 if (s == JS_BROWSER || s == JS_DOWNLOADING) {
                     j->state = JS_PAUSED;
                     snprintf(j->message, sizeof j->message, "Paused");
@@ -7409,6 +7417,7 @@ static void handle_api(int fd, const char* method, const char* path, const char*
                 ok = 0;
             } else if (j->paused) {
                 j->paused = 0;
+                save24(j);
                 if (s == JS_PAUSED) snprintf(j->message, sizeof j->message, "Resuming...");
                 ok = 1;
             } else {
@@ -7630,7 +7639,11 @@ int switchd_main(void) {
     }
     if (listen(srv, 32) != 0) { slog("listen failed: %d", errno); close(srv); return 1; }
 
-    slog("switchd %s starting", SVC_VERSION);
+    #ifdef SWITCHD_INPROC
+    slog("switchd %s starting mode=internal", SVC_VERSION);
+#else
+    slog("switchd %s starting mode=external", SVC_VERSION);
+#endif
 
     /* Only clean our own job slot after USB validation. */
     /* User destination folders are not a temporary download cache. */
@@ -7640,6 +7653,7 @@ int switchd_main(void) {
     curl_global_init(CURL_GLOBAL_DEFAULT);
     load_catalog();
     load_library();
+    restore24();
     /* Bring back the release announced before a service restart so a prompt
        the app is still showing can be confirmed right away. */
     if (update_restore_pending()) slog("update: restored staged release %s from disk", g_upd_version);

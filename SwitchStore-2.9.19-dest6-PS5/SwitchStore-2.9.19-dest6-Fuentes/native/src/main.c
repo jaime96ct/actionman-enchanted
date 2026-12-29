@@ -37,7 +37,7 @@
 #include "audio.h"
 #include "brand_am.h"
 
-#define APP_VERSION "2.9.19-dest23"
+#define APP_VERSION "2.9.19-dest24"
 #define SERVICE_BASE "http://127.0.0.1:34279"
 /* The title's own package is mounted read-only at /app0 on every loader
    (ShadowMountPlus, fake apps), so the bundled payloads live there. /data is
@@ -199,7 +199,7 @@ typedef struct job {
     char s_upd_state[24], s_upd_version[64], s_upd_msg[200];
     char s_upd_notes[UPD_NOTES_MAX];
     double s_upd_got, s_upd_total;
-    int s_busy_jobs;
+    int s_busy_jobs, s_external;
 
     /* library listing from the service (authoritative /data/eglantineps5 scan) */
     egl_entry_t l_roms[120];
@@ -349,7 +349,7 @@ typedef struct {
 
     /* auto-update (service stages, app applies through updater.elf) */
     char upd_state[24], upd_version[64], upd_msg[200];
-    int busy_jobs;
+    int busy_jobs, external24;
     unsigned int upd_apply_last;
     unsigned int upd_apply_at; /* ticks when the updater payload was sent */
     int upd_apply_sent;
@@ -768,6 +768,7 @@ static int thread_main(void* arg) {
                 j->s_free = jnum(jget(root, "freeBytes"), 0);
                 j->s_total = jnum(jget(root, "totalBytes"), 0);
                 snprintf(j->s_cerr, sizeof j->s_cerr, "%s", jstr(jget(root, "crawlError"), ""));
+                j->s_external=jbool(jget(root,"external24"),0);
                 j->s_busy_jobs = jint(jget(root, "busyJobs"), 0);
                 snprintf(j->s_upd_state, sizeof j->s_upd_state, "%s", jstr(jget(root, "updateState"), ""));
                 snprintf(j->s_upd_version, sizeof j->s_upd_version, "%s", jstr(jget(root, "updateVersion"), ""));
@@ -1496,7 +1497,7 @@ static void send_start_download(void) {
         json_escape_str(chosen[1], upd, sizeof upd);
         bn = snprintf(j->s1, sizeof j->s1,
                       "{\"wpId\":%d,\"title\":\"%s\",\"url\":\"%s\",\"host\":\"%s\",\"kind\":\"%s\",\"filename\":\"%s\",\"romDir\":\"%s\",\"updDir\":\"%s\",\"extractMode\":%d}",
-                      wp, e_title, e_url, e_host, e_kind, e_fn, rom, upd, extract_choice);
+                      wp, e_title, e_url, e_host, e_kind, e_fn, rom, upd, 3);
         j->kind = J_START_DL;
         logmsg("download start requested: wp=%d opt=%d host=%s kind=%s (%s)", wp, app.opt_sel, o->host, o->kind,
                o->label);
@@ -1918,6 +1919,7 @@ static void consume_job(job_t* j) {
             app.catalog_total = j->s_cattotal;
             snprintf(app.crawl_err, sizeof app.crawl_err, "%s", j->s_cerr);
             app.busy_jobs = j->s_busy_jobs;
+            app.external24=j->s_external;
             apply_update_status(j->s_upd_state, j->s_upd_version, j->s_upd_msg, j->s_upd_notes,
                                 j->s_upd_got, j->s_upd_total);
             /* New games became playable (verification / crawl added games):
@@ -2712,11 +2714,11 @@ static void draw_topbar(void) {
                 snprintf(l2, sizeof l2, "fetching the console catalogue");
         } else if (app.verifying && app.verify_pending > 0) {
             dot = C_AMBER;
-            snprintf(l1, sizeof l1, "ONLINE  Β·  %s GAMES", num);
+            snprintf(l1, sizeof l1, "%s  |  %s GAMES", app.external24?"ELF EXTERNO":"SOLO APP",num);
             snprintf(l2, sizeof l2, "checking game links on console  Β·  %d left", app.verify_pending);
         } else if (app.job_state[0] && !strcmp(app.job_state, "downloading") && app.job_total > 0) {
             dl_active = 1;
-            snprintf(l1, sizeof l1, "ONLINE  Β·  %s GAMES", num);
+            snprintf(l1, sizeof l1, "%s  |  %s GAMES", app.external24?"ELF EXTERNO":"SOLO APP",num);
             char eta[32] = "";
             fmt_eta(app.job_total - app.job_got, app.job_speed, eta, sizeof eta);
             if (eta[0])
@@ -2724,10 +2726,10 @@ static void draw_topbar(void) {
             else
                 snprintf(l2, sizeof l2, "downloading on console  Β·  %d%%", (int)(100.0 * app.job_got / app.job_total));
         } else if (app.job_state[0] && !strcmp(app.job_state, "paused")) {
-            snprintf(l1, sizeof l1, "ONLINE  Β·  %s GAMES", num);
+            snprintf(l1, sizeof l1, "%s  |  %s GAMES", app.external24?"ELF EXTERNO":"SOLO APP",num);
             snprintf(l2, sizeof l2, "download paused  Β·  open Downloads to resume or cancel");
         } else {
-            snprintf(l1, sizeof l1, "ONLINE  Β·  %s GAMES", num);
+            snprintf(l1, sizeof l1, "%s  |  %s GAMES", app.external24?"ELF EXTERNO":"SOLO APP",num);
             if (app.free_known && app.free_bytes > 0) {
                 char fb[24];
                 fmt_bytes(app.free_bytes, fb, sizeof fb);
@@ -2867,7 +2869,7 @@ static void draw_service_starting(void) {
         uint32_t col = ((uint32_t)alpha << 24) | 0xFFFFFFu;
         ui_circle(px, py, 3.6f, col);
     }
-    ui_text_center(F_H1, 960, 408, app.inproc_started ? "Servicio interno" : "Iniciando tienda (dest23)", C_TEXT);
+    ui_text_center(F_H1, 960, 408, app.inproc_started ? "Servicio interno" : "Iniciando tienda (dest24)", C_TEXT);
     if (app.svc_err[0]) {
         ui_text_center(F_SM, 960, 482, app.svc_err, C_AMBER);
         ui_text_center(F_SMALL, 960, 518,
@@ -3054,7 +3056,7 @@ static void draw_catalog(void) {
                     if (eta[0]) snprintf(line2, sizeof line2, "Downloading  %d%%  Β·  %s", pct, eta);
                     else snprintf(line2, sizeof line2, "Downloading  %d%%", pct);
                 } else if (!strcmp(app.job_state, "extracting"))
-                    snprintf(line2, sizeof line2, "Unpackingβ€¦");
+                    snprintf(line2, sizeof line2, "Copiando");
                 else if (!strcmp(app.job_state, "paused"))
                     snprintf(line2, sizeof line2, "Paused");
                 l2col = C_TEXT2;
@@ -3278,7 +3280,7 @@ static void draw_job_panel(int x, int y, int w, int h) {
         }
         ui_text_clip(F_SMALL, tx, y + 132, innerw, line, C_TEXT3);
     } else if (!strcmp(st, "extracting")) {
-        ui_text_clip(F_TITLE, tx, ty, innerw-120, app.job_msg[0]?app.job_msg:"Unpacking archive", C_TEXT);
+        ui_text_clip(F_TITLE, tx, ty, innerw-120, app.job_msg[0]?app.job_msg:"Copiando archivo", C_TEXT);
         double got = app.job_got, total = app.job_total;
         if (total > 0 && got >= total) got = total * 0.98;
         int pct = total > 0 ? (int)(100.0 * got / total) : 0;
@@ -3291,7 +3293,7 @@ static void draw_job_panel(int x, int y, int w, int h) {
         fmt_bytes(app.job_total, b, sizeof b);
         char eta[32] = "";
         fmt_eta(app.job_total - app.job_got, app.job_speed, eta, sizeof eta);
-        snprintf(line, sizeof line, "%s  Β·  %s / %s%s%s", app.job_saved[0] ? app.job_saved : "Unpacking", a, b,
+        snprintf(line, sizeof line, "%s  Β·  %s / %s%s%s", app.job_saved[0] ? app.job_saved : "Copiando", a, b,
                  eta[0] ? "  Β·  " : "", eta);
         ui_text_clip(F_SMALL, tx, y + 132, innerw, line, C_TEXT3);
     } else if (!strcmp(st, "paused")) {
@@ -3304,12 +3306,12 @@ static void draw_job_panel(int x, int y, int w, int h) {
         char a[32], b[32];
         fmt_bytes(app.job_got, a, sizeof a);
         fmt_bytes(app.job_total, b, sizeof b);
-        snprintf(line, sizeof line, "%s  Β·  %s / %s  Β·  Cross to resume  Β·  Circle to cancel",
+        snprintf(line, sizeof line, "%s  Β·  %s / %s  Β·  Cross to resume  Β·  Triangle in Downloads to cancel",
                  app.job_saved[0] ? app.job_saved : "Download", a, b);
         ui_text_clip(F_SMALL, tx, y + 132, innerw, line, C_TEXT3);
     } else if (!strcmp(st, "done")) {
         ui_text(F_TITLE, tx, ty, "Guardado", C_GREEN);
-        ui_text(F_SM, tx, ty + 44, "Descarga completada", C_TEXT2);
+        ui_text_clip(F_SM,tx,ty+44,innerw,app.job_msg[0]?app.job_msg:"Descarga completada",C_TEXT2);
         if (app.job_saved[0]) ui_text_clip(F_SMALL, tx, ty + 86, innerw, app.job_saved, C_TEXT3);
 
     } else if (!strcmp(st, "failed")) {
@@ -3423,7 +3425,7 @@ static void draw_detail(void) {
     if (active_job) {
         if (!strcmp(app.job_state, "paused"))
             hints[nh++] = (hint_t){BTN_CROSS, BTN_NONE, "Resume"};
-        hints[nh++] = (hint_t){BTN_CIRCLE, BTN_NONE, "Cancel job"};
+        hints[nh++] = (hint_t){BTN_CIRCLE, BTN_NONE, "Volver"};
         hints[nh++] = (hint_t){BTN_OPTIONS, BTN_NONE, "Library"};
         hints[nh++] = (hint_t){BTN_SQUARE, BTN_NONE, "Downloads"};
     } else {
@@ -3892,7 +3894,7 @@ static uint32_t dl_state_color(const char* st) {
 static const char* dl_state_label(const char* st) {
     if (!strcmp(st, "browser")) return "Resolving link";
     if (!strcmp(st, "downloading")) return "Downloading";
-    if (!strcmp(st, "extracting")) return "Unpacking";
+    if (!strcmp(st, "extracting")) return "Copiando";
     if (!strcmp(st, "paused")) return "Paused";
     if (!strcmp(st, "done")) return "Guardado";
     if (!strcmp(st, "failed")) return "Failed";
@@ -4030,7 +4032,7 @@ static void draw_downloads(void) {
                 fmt_bytes(d->got, a, sizeof a);
                 fmt_bytes(d->total, b, sizeof b);
                 fmt_eta(d->total - d->got, d->speed, eta, sizeof eta);
-                snprintf(line, sizeof line, "%s  Β·  %s / %s%s%s", d->message[0] ? d->message : "Unpacking", a, b,
+                snprintf(line, sizeof line, "%s  Β·  %s / %s%s%s", d->message[0] ? d->message : "Copiando", a, b,
                          eta[0] ? "  Β·  " : "", eta);
             } else if (!strcmp(d->state, "paused")) {
                 char a[32], b[32];
@@ -4264,12 +4266,7 @@ static void handle_detail_input(void) {
     if (app.dialog_active) return; /* the browser overlay owns the controller */
     if (g_hits[PB_X]) { app.screen = SCR_DOWNLOADS; app.dl_last_poll = 0; return; }
     if (g_hits[PB_B]) {
-        /* Circle always cancels an active job, even if a background request is
-           currently in flight (the control call is queued until the slot frees). */
-        if (job_active_now()) {
-            request_cancel_job();
-            return;
-        }
+        /* Leave the service job attached to Downloads. */
         app.start_dl_queued = 0;
         app.screen = SCR_CATALOG;
         app.detail_need = 0;
