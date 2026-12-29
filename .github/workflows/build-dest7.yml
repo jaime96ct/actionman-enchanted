@@ -1,4 +1,4 @@
-name: ActionMan dest7
+name: ActionMan dest8
 on:
   push:
     branches: [main]
@@ -23,7 +23,7 @@ jobs:
           chmod +x /tmp/llvm.sh
           sudo /tmp/llvm.sh 21
           echo /usr/lib/llvm-21/bin >> "$GITHUB_PATH"
-      - name: Test range downloads on local HTTPS fixture
+      - name: Test transfer helpers on local HTTPS fixture
         working-directory: ${{ env.SRC }}
         run: |
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Local range fixture' -addext 'basicConstraints=critical,CA:TRUE' -keyout ca7.key -out ca7.crt
@@ -52,12 +52,12 @@ jobs:
           cp "$BASE/PPSA99422/sce_sys/icon0.png" dist/PPSA99422/sce_sys/
           cp "$BASE/PPSA99422/sce_module/libc.prx" dist/PPSA99422/sce_module/
           cp -r "$SRC/LICENSES" dist/
-          strings dist/PPSA99422/eboot.bin | grep '2.9.19-dest7'
-          strings dist/PPSA99422/switchd.elf | grep '2.9.19-dest7'
-          printf 'dest7: pruebas HTTPS en Actions; sin pruebas en consola. Instalar PPSA99422 y conservar torbox.key. perf7 en service.log.\n' > dist/LEEME.txt
-          (cd dist && zip -qr ../SwitchStore-2.9.19-dest7-PS5.zip PPSA99422 LICENSES LEEME.txt)
+          strings dist/PPSA99422/eboot.bin | grep '2.9.19-dest8'
+          strings dist/PPSA99422/switchd.elf | grep '2.9.19-dest8'
+          printf 'dest8: descarga TorBox de una conexion, buffer de 1 MiB y registros perf7. Pruebas HTTPS en Actions; sin pruebas en consola. Instalar PPSA99422 y conservar torbox.key. perf7 en service.log.\n' > dist/LEEME.txt
+          (cd dist && zip -qr ../SwitchStore-2.9.19-dest8-PS5.zip PPSA99422 LICENSES LEEME.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: SwitchStore-2.9.19-dest7-PS5
-          path: SwitchStore-2.9.19-dest7-PS5.zip
+          name: SwitchStore-2.9.19-dest8-PS5
+          path: SwitchStore-2.9.19-dest8-PS5.zip
           if-no-files-found: error

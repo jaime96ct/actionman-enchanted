@@ -38,7 +38,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 
-#define SVC_VERSION "2.9.19-dest7"
+#define SVC_VERSION "2.9.19-dest8"
 #define ROMSLAB "https://romslab.com"
 #ifndef UPDATE_API_URL
 #define UPDATE_API_URL "https://api.github.com/repos/DoctorXGR/switch-store/releases/latest"
@@ -4598,7 +4598,9 @@ static size_t dl_write(char* data, size_t size, size_t n, void* ud) {
 static int dl_progress_cb(void* ud, curl_off_t dt, curl_off_t dn, curl_off_t ut, curl_off_t un) {
     (void)dt; (void)dn; (void)ut; (void)un;
     dl_t* d = (dl_t*)ud;
-    return (d->job->cancel || d->job->paused) ? 1 : 0;
+    if(d->job->cancel || d->job->paused)return 1;
+    if(d->writer.meter && !strncmp(d->job->host,"TorBox ",7))tick7(d->writer.meter,0);
+    return 0;
 }
 
 /* Sniff a finished download before it is treated as an archive. Block/portal
@@ -4751,11 +4753,10 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     char doh_ips[8][48];
     int doh_n = 0;
     int doh_tried = 0;
-    struct stat existing;
-    if(via_tb && !j->cancel && !j->paused && fallback_name && *fallback_name &&
-        (stat(part,&existing)!=0 || existing.st_size==0) && parallel7(j,url,part,&known_total)){
-        attempt=8;
-    }
+    /* PS5 runtime regression: curl_multi can stall before receiving data.
+       Keep the known-working easy transfer; retain buffered writes and meters.
+       Parallel experiments remain in transfer7.h for host-side tests only. */
+    if(via_tb)slog("TorBox: single transfer (dest8), buffered writes enabled");
     while (attempt < 8) {
         if (j->cancel) { snprintf(err, errcap, "cancelled"); return -1; }
         if (j->paused) {
@@ -4838,6 +4839,7 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
         if(!via_tb)cookies_apply_browser(c, try_url);
         meter7 meter={.id=j->id,.streams=1,.start=now_ms()};meter.last=meter.start;
         d.writer=(writer7){.fd=fd,.pos=-1,.buf=malloc(BLOCK7),.meter=&meter};
+        if(via_tb)slog("TorBox: attempt %d, requesting HTTPS transfer from offset %lld",attempt+1,have);
         CURLcode rc=d.writer.buf?curl_easy_perform(c):CURLE_OUT_OF_MEMORY;
         if(!flush7(&d.writer)){d.write_errno=d.writer.error;rc=CURLE_WRITE_ERROR;}
         free(d.writer.buf);tick7(&meter,1);
