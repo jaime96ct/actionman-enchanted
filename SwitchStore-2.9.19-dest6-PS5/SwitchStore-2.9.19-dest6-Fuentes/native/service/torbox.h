@@ -29,14 +29,14 @@ static int target22(const char *u){
     return tb_domain(u)!=NULL || !strncasecmp(u,"https://filekeeper.net/",23) ||
            !strncasecmp(u,"https://www.filekeeper.net/",27) || !strncasecmp(u,"https://share.zip/",18);
 }
-static int wrapped22(const char *url,char *out,size_t cap){
+static int decode23(const char *url,char *out,size_t cap){
     const char *q=strchr(url,'?');
-    if(!q||!lab22(url))return 0;
+    if(!q || strncasecmp(url,"https://",8))return 0;
     for(q++;*q;){
         size_t len=strcspn(q,"&#");
         const char *v=memchr(q,'=',len);
         if(v && ((v-q==3&&!strncasecmp(q,"url",3))||(v-q==4&&!strncasecmp(q,"link",4))||
-                 (v-q==6&&!strncasecmp(q,"target",6))||(v-q==8&&!strncasecmp(q,"redirect",8)))){
+                 (v-q==6&&!strncasecmp(q,"target",6))||(v-q==8&&!strncasecmp(q,"redirect",8))||(v-q==4&&!strncasecmp(q,"dest",4))||(v-q==2&&!strncasecmp(q,"to",2))||(v-q==1&&(*q=='u'||*q=='r'))||(v-q==11&&!strncasecmp(q,"destination",11)))){
             size_t j=0;
             for(v++;v<q+len;v++){
                 unsigned char c=*v;
@@ -47,13 +47,17 @@ static int wrapped22(const char *url,char *out,size_t cap){
                 if(c<=32||c==127||j+1>=cap)return 0;
                 out[j++]=(char)c;
             }
-            out[j]=0;return target22(out);
+            out[j]=0;return 1;
         }
         if(q[len]!='&')break;
         q+=len+1;
     }
     return 0;
 }
+static int wrapped22(const char *url,char *out,size_t cap){
+    return decode23(url,out,cap)&&target22(out);
+}
+#include "resolve23.h"
 #ifndef TB_TEST
 static int tb_cancel_check(void*,curl_off_t,curl_off_t,curl_off_t,curl_off_t);
 /* Only inspect first-party redirects; never forward credentials or follow arbitrary URLs. */

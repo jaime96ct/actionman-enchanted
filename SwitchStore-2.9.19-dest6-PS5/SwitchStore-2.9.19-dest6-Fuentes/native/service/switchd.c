@@ -38,7 +38,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 
-#define SVC_VERSION "2.9.19-dest22"
+#define SVC_VERSION "2.9.19-dest23"
 #define ROMSLAB "https://romslab.com"
 #ifndef UPDATE_API_URL
 #define UPDATE_API_URL "https://api.github.com/repos/DoctorXGR/switch-store/releases/latest"
@@ -2692,29 +2692,31 @@ static int host_console_ok(const char* hc) {
 }
 
 #include "torbox.h"
-static cJSON* parse_post_options22(const char* html,int interactive) {
-    long long deadline22=now_ms()+3500;
-    int probes22=0;
+static cJSON* parse_post_options23(const char* html,int interactive,const char *origin) {
+    budget23 budget={now_ms()+5000,8};
     cJSON* arr = cJSON_CreateArray();
     char (*seen)[2400] = calloc(48, 2400);
     if (!seen) return arr;
     int nseen = 0;
     const char* p = html;
-    while ((p = strcasestr(p, "<a")) != NULL && nseen < 48) {
+    while ((p = strchr(p,'<')) != NULL && nseen < 48) {
+        int button=!strncasecmp(p,"<button",7) && isspace((unsigned char)p[7]);
+        if(button)p+=5;
+        else if(p[1]!='a' && p[1]!='A'){p++;continue;}
         if (p[2] != ' ' && p[2] != '\t' && p[2] != '\n' && p[2] != '\r' && p[2] != '>') { p += 2; continue; }
         const char* end = tag_end_quoted(p);
         if (!end) break;
         if (end - p > 6000) { p += 2; continue; }
         char rawurl[1200];
         if ((!tag_attr(p,end,"href",rawurl,sizeof rawurl) || !*rawurl || *rawurl=='#' || !strncasecmp(rawurl,"javascript:",11)) &&
-            !tag_attr(p,end,"data-href",rawurl,sizeof rawurl) && !tag_attr(p,end,"data-url",rawurl,sizeof rawurl) && !tag_attr(p,end,"data-link",rawurl,sizeof rawurl)) { p = end + 1; continue; }
+            !tag_attr(p,end,"data-href",rawurl,sizeof rawurl) && !tag_attr(p,end,"data-url",rawurl,sizeof rawurl) && !tag_attr(p,end,"data-link",rawurl,sizeof rawurl) && !tag_attr(p,end,"data-download-url",rawurl,sizeof rawurl) && !tag_attr(p,end,"data-download",rawurl,sizeof rawurl)) { p = end + 1; continue; }
         char unesc[1200];
         html_unescape(rawurl, unesc, sizeof unesc);
         char url[2400];
         if(!strncmp(unesc,"//",2))snprintf(url,sizeof url,"https:%s",unesc);
         else clean_url(unesc, url, sizeof url);
         const char* label_s = end + 1;
-        const char* label_e = strcasestr(label_s, "</a>");
+        const char* label_e = strcasestr(label_s, button?"</button>":"</a>");
         if (!label_e) label_e = label_s;
         char label_raw[400];
         size_t ll = (size_t)(label_e - label_s);
@@ -2746,24 +2748,24 @@ static cJSON* parse_post_options22(const char* html,int interactive) {
         while (cn > 0 && clean[cn - 1] == ' ') cn--;
         clean[cn] = 0;
         char host[160];
-        if(interactive && url[0]=='/' && url[1]!='/' && strlen(url)<sizeof url-sizeof ROMSLAB){
-            memmove(url+strlen(ROMSLAB),url,strlen(url)+1);memcpy(url,ROMSLAB,strlen(ROMSLAB));
+        if(url[0]=='/' && url[1]!='/' && strlen(url)+strlen(origin)<sizeof url){
+            memmove(url+strlen(origin),url,strlen(url)+1);memcpy(url,origin,strlen(origin));
         }
-        if(lab22(url)){
-            char dest[2400],att[1200];
+        int likely=button||strcasestr(clean,"download")||strcasestr(clean,"descarga")||strcasestr(clean,"update")||
+            strcasestr(clean,"mirror")||strcasestr(clean,"dlc")||strcasestr(clean,"part ")||strcasestr(clean,"patch");
+        if(!target22(url)){
+            char resolved[2400],att[1200],candidate[2400];
             const char *attrs[]={"data-href","data-url","data-link","data-download","data-download-url",NULL};
-            int found=wrapped22(url,dest,sizeof dest);
+            int found=0;
             for(int k=0;!found&&attrs[k];k++){
                 if(tag_attr(p,end,attrs[k],att,sizeof att)){
-                    html_unescape(att,dest,sizeof dest);
-                    found=target22(dest);
+                    html_unescape(att,candidate,sizeof candidate);
+                    found=resolve23(candidate,resolved,NULL,NULL);
+                    likely=1;
                 }
             }
-            if(!found && interactive && probes22<4 && (strcasestr(clean,"download")||strcasestr(clean,"update")||strcasestr(clean,"mirror")||strcasestr(clean,"dlc"))){
-                long long left=deadline22-now_ms();
-                if(left>100){probes22++;found=redirect22(url,dest,sizeof dest,left>1400?1400:(int)left,NULL);}
-            }
-            if(found){strcpy(url,dest);slog("sources22 intermediate resolved");}
+            if(!found)found=resolve23(url,resolved,interactive&&likely?probe23:NULL,&budget);
+            if(found){strcpy(url,resolved);slog("sources23 resolved intermediate");}
         }
         const char* hc = host_classify(url, host, sizeof host);
         p = end + 1;
@@ -3171,7 +3173,7 @@ static char* compose_detail_json(int gid, int media_id, const char* title, const
     cJSON_AddStringToObject(root, "cover", cover ? cover : "");
     cJSON_AddStringToObject(root, "source", src_label(gid_src(gid)));
     cJSON_AddBoolToObject(root, "installed", is_installed(gid));
-    cJSON_AddNumberToObject(root,"dest22Hosts",1);
+    cJSON_AddNumberToObject(root,"dest23Hosts",1);
     cJSON_AddNumberToObject(root, "cacheV", atoi(DETAIL_CACHE_V));
     cJSON_AddItemToObject(root, "options", opts);
     char* out = cJSON_PrintUnformatted(root);
@@ -3210,7 +3212,7 @@ static char* build_game_detail_ex(int gid, int refresh, int* status_out, vcurl_t
     snprintf(cache_path, sizeof cache_path, POSTS_DIR "/%d.json", gid);
     if (!refresh) {
         char* cached = read_detail_cache(cache_path);
-        if(cached && !vc && tb_enabled() && !strstr(cached,"\"dest22Hosts\"")){free(cached);cached=NULL;}
+        if(cached && !vc && !strstr(cached,"\"interactive23\"")){free(cached);cached=NULL;}
         if (cached) {
             if (detail_json_ok(cached)) { *status_out = 200; return cached; }
             slog("detail: discarding corrupt cache for %d", gid);
@@ -3257,7 +3259,7 @@ static char* build_game_detail_ex(int gid, int refresh, int* status_out, vcurl_t
             if (!vc) od_note_fail(gid, *status_out);
             return NULL;
         }
-        opts = parse_post_options22(html,!vc);
+        opts = parse_post_options23(html,!vc,src_site(src));
         free(html);
     } else {
         /* the newer sources expose their post body through the WP REST API */
@@ -3291,12 +3293,31 @@ static char* build_game_detail_ex(int gid, int refresh, int* status_out, vcurl_t
         const char* content = pj ? js(cJSON_GetObjectItemCaseSensitive(pj, "content"), "rendered") : "";
         if (content && *content) {
             if (src == SRC_DLARCHIVE) opts = parse_dlarchive_options(content);
-            else opts = parse_post_options22(content,0);
+            else opts = parse_post_options23(content,!vc,src_site(src));
+            if(src==SRC_DLARCHIVE && !vc && opts){
+                cJSON *extra=parse_post_options23(content,1,src_site(src)),*row;
+                while((row=cJSON_DetachItemFromArray(extra,0))!=NULL){
+                    cJSON *it;int dup=!strcmp(js(row,"host"),"dlarchive");
+                    cJSON_ArrayForEach(it,opts)if(!strcmp(js(row,"url"),js(it,"url")))dup=1;
+                    if(dup||cJSON_GetArraySize(opts)>=48)cJSON_Delete(row);
+                    else cJSON_AddItemToArray(opts,row);
+                }
+                cJSON_Delete(extra);
+            }
         }
         cJSON_Delete(pj);
     }
     char* out = compose_detail_json(gid, media_id, meta_title, meta_slug, meta_date, meta_fmt, meta_cover, opts);
     if (out) {
+        if(!vc){
+            cJSON *fresh=cJSON_Parse(out);
+            if(fresh){
+                cJSON_AddBoolToObject(fresh,"interactive23",1);
+                char *marked=cJSON_PrintUnformatted(fresh);
+                if(marked){free(out);out=marked;}
+                cJSON_Delete(fresh);
+            }
+        }
         write_detail_cache(cache_path, out);
         detail_fail_clear(gid);
     }
@@ -3474,7 +3495,7 @@ static int verify_batch_step(vcurl_t* vc) {
         if (!in_batch) continue;
 
         const char* content = js(cJSON_GetObjectItemCaseSensitive(it, "content"), "rendered");
-        cJSON* opts = (src == SRC_DLARCHIVE) ? parse_dlarchive_options(content) : parse_post_options22(content,0);
+        cJSON* opts = (src == SRC_DLARCHIVE) ? parse_dlarchive_options(content) : parse_post_options23(content,0,src_site(src));
         int nopts = opts ? cJSON_GetArraySize(opts) : 0;
 
         char title[230] = {0}, slug[170] = {0}, date[16] = {0}, fmt[24] = {0}, cover[320] = {0};
@@ -4563,7 +4584,7 @@ static int resolve_dlarchive(const char* share_url, volatile int* cancel, char* 
 /* ---- download with libcurl ---- */
 static int dl_file_magic_ok(const char *);
 #include "transfer7.h"
-/* dest22: tune only new file-transfer sockets, before the TCP handshake. */
+/* dest23: tune only new file-transfer sockets, before the TCP handshake. */
 static int receive_buffer11(void *user, curl_socket_t fd, curlsocktype purpose) {
     (void)user;
     if (purpose != CURLSOCKTYPE_IPCXN) return CURL_SOCKOPT_OK;
@@ -4857,7 +4878,7 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     int doh_n = 0;
     int doh_tried = 0;
     slog("seq18 job=%d streams=1 block=%d temp=%s",j->id,BLOCK7,DL_DIR);
-    if(via_tb)slog("TorBox: single transfer (dest22), buffered writes enabled");
+    if(via_tb)slog("TorBox: single transfer (dest23), buffered writes enabled");
     while (attempt < 8) {
         if (j->cancel) { snprintf(err, errcap, "cancelled"); return -1; }
         if (j->paused) {

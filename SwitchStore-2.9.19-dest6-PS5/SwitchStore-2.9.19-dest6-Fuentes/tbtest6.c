@@ -33,7 +33,24 @@ static cJSON *tb_api(const char *key,const char *path,const char *link,char *err
     return cJSON_Parse(mode==3?"{\"data\":\"http://example.org/a\"}":"{\"data\":\"https://example.org/a\"}");
 }
 #include "native/service/torbox.h"
+static int hop23(const char *url,char *next,void *arg){
+    int *count=arg;(*count)++;
+    if(strstr(url,"cycle"))strcpy(next,url);
+    else if(strstr(url,"deep"))sprintf(next,"https://deep.test/%d",*count);
+    else if(strstr(url,"first"))strcpy(next,"https://second.test/path");
+    else strcpy(next,"https://filekeeper.net/demo");
+    return 1;
+}
 int main(void){
+    int n23=0;char out23[2400];
+    assert(resolve23("https://first.test/a",out23,hop23,&n23)&&n23==2&&!strcmp(out23,"https://filekeeper.net/demo"));
+    n23=0;assert(!resolve23("https://cycle.test/a",out23,hop23,&n23)&&n23==1);
+    n23=0;assert(!resolve23("https://deep.test/a",out23,hop23,&n23)&&n23==5);
+    assert(resolve23("https://any.test/?url=https%3A%2F%2Fother.test%2F%3Fto%3Dhttps%253A%252F%252Fdatanodes.to%252Fdemo",out23,NULL,NULL));
+    assert(!strcmp(out23,"https://datanodes.to/demo"));
+    assert(!safe23("https://127.0.0.1/")&&!safe23("https://user@evil.test/")&&!safe23("file:///data"));
+    assert(!public23(0x7f000001)&&!public23(0x0a000001)&&!public23(0xc0a80101)&&!public23(0xa9fea9fe)&&public23(0x08080808));
+    puts("OK: resolver chains, nested URL, cycle, cap and network restrictions");
     assert(tb_enabled());
     char target[512];
     assert(wrapped22("https://romslab.com/go?x=1&url=https%3A%2F%2Ffilekeeper.net%2Fdemo",target,sizeof target));
