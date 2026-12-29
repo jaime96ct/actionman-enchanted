@@ -1,4 +1,4 @@
-name: ActionMan dest13
+name: ActionMan dest14
 on:
   push:
     branches: [main]
@@ -34,6 +34,8 @@ jobs:
           python3 tests/integration7.py
           cc -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 tests/integration13.c -lcurl -pthread -o testserver13
           python3 tests/integration13.py
+          cc -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 tests/queue14.c -lcurl -pthread -o testqueue14
+          timeout 45 ./testqueue14
           rm -f ca7.key ca7.crt ca7.srl test7.key test7.crt test7.csr test7.ext result7.part testserver7
       - name: Test fresh partial and cancellation with mock API
         working-directory: ${{ env.SRC }}
@@ -68,12 +70,12 @@ jobs:
           cp "$BASE/PPSA99422/sce_sys/icon0.png" dist/PPSA99422/sce_sys/
           cp "$BASE/PPSA99422/sce_module/libc.prx" dist/PPSA99422/sce_module/
           cp -r "$SRC/LICENSES" dist/
-          strings dist/PPSA99422/eboot.bin | grep '2.9.19-dest13'
-          strings dist/PPSA99422/switchd.elf | grep '2.9.19-dest13'
-          printf 'dest13: FileKeeper 2 conexiones con rangos y ETag fuerte. Ver dual13 en service.log. TorBox 1 conexion. Conservar torbox.key.\n' > dist/LEEME.txt
-          (cd dist && zip -qr ../SwitchStore-2.9.19-dest13-PS5.zip PPSA99422 LICENSES LEEME.txt)
+          strings dist/PPSA99422/eboot.bin | grep '2.9.19-dest14'
+          strings dist/PPSA99422/switchd.elf | grep '2.9.19-dest14'
+          printf 'dest14: FileKeeper dual, cola de 32 MiB y bloques de 4 MiB. Ver disk14 y perf7. Conservar torbox.key.\n' > dist/LEEME.txt
+          (cd dist && zip -qr ../SwitchStore-2.9.19-dest14-PS5.zip PPSA99422 LICENSES LEEME.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: SwitchStore-2.9.19-dest13-PS5
-          path: SwitchStore-2.9.19-dest13-PS5.zip
+          name: SwitchStore-2.9.19-dest14-PS5
+          path: SwitchStore-2.9.19-dest14-PS5.zip
           if-no-files-found: error

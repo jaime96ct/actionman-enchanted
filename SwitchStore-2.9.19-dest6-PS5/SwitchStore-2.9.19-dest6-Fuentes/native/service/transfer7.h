@@ -5,14 +5,15 @@ typedef struct {long long start,last,bytes,previous,write_ms;int id,streams,lane
 static void tick7(meter7 *m,int end){
     long long t=now_ms(),dt=t-m->last;
     if(!end && dt<10000)return;
-    if(dt>0)slog("perf7 job=%d streams=%d rx_KiBs=%lld received=%lld dt_ms=%lld write_ms=%lld elapsed_ms=%lld lane=%d",
-        m->id,m->streams,(m->bytes-m->previous)*1000/1024/dt,m->bytes,dt,m->write_ms,t-m->start,m->lane);
+    if(dt>0)slog("perf7 job=%d streams=%d rx_KiBs=%lld received=%lld dt_ms=%lld %s=%lld elapsed_ms=%lld lane=%d",
+        m->id,m->streams,(m->bytes-m->previous)*1000/1024/dt,m->bytes,dt,m->lane?"queue_ms":"write_ms",m->write_ms,t-m->start,m->lane);
     m->last=t;m->write_ms=0;m->previous=m->bytes;
 }
-typedef struct {int fd,error;unsigned char *buf;size_t used;long long pos;meter7 *meter;} writer7;
+typedef struct writer7 {int fd,error;size_t capacity;void *ctx;int (*submit)(struct writer7 *);unsigned char *buf;size_t used;long long pos;meter7 *meter;} writer7;
 static int flush7(writer7 *w){
     if(w->error)return 0;
     if(!w->used)return 1;
+    if(w->submit)return w->submit(w);
     long long t=now_ms();
     if(w->pos>=0 && lseek(w->fd,w->pos,SEEK_SET)!=w->pos){w->error=errno?errno:EIO;return 0;}
     size_t off=0;
@@ -27,10 +28,11 @@ static int flush7(writer7 *w){
 }
 static int store7(writer7 *w,const char *p,size_t n){
     while(n){
-        size_t k=BLOCK7-w->used;if(k>n)k=n;
+        size_t capacity=w->capacity?w->capacity:BLOCK7;
+        size_t k=capacity-w->used;if(k>n)k=n;
         memcpy(w->buf+w->used,p,k);w->used+=k;p+=k;n-=k;
         w->meter->bytes+=k;
-        if(w->used==BLOCK7 && !flush7(w))return 0;
+        if(w->used==capacity && !flush7(w))return 0;
     }
     tick7(w->meter,0);return 1;
 }

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Independent easy handles and independent file offsets. Never resume a sparse tail.
 #include <pthread.h>
+#include "queue14.h"
 static pthread_mutex_t progress_lock13=PTHREAD_MUTEX_INITIALIZER;
 typedef struct {
     range7 r;
     meter7 m;
+    queue14 *queue;
     job_t *job;
     const char *url;
     int *stop;
@@ -42,6 +44,11 @@ static void *run13(void *arg){
     x->m.last=x->m.start;
     int fd=r->w.fd;
     if(!setup7(r,x->url,fd,&x->m))goto done;
+    if(x->queue){
+        free(r->w.buf);r->w.buf=malloc(CHUNK14);
+        if(!r->w.buf)goto done;
+        r->w.capacity=CHUNK14;r->w.submit=enqueue14;r->w.ctx=x->queue;
+    }
     CURL *c=r->easy;
 #define OPT13(k,v) if(curl_easy_setopt(c,CURLOPT_##k,v)!=CURLE_OK)goto done
     OPT13(SOCKOPTFUNCTION,receive_buffer11);
@@ -87,20 +94,24 @@ static int parallel13(job_t *j,const char *url,const char *part,long long *total
         x[i]=(lane13){.job=j,.url=url,.stop=&stop,.received=&received,
             .r={.lo=i?mid:0,.hi=i?size-1:mid-1,.total=size,.expect=probe.r.tag,.w={.fd=i?fd2:fd}}};
     }
+    queue14 q;
+    if(!begin14(&q,j,&stop)){close(fd2);goto end;}
+    x[0].queue=x[1].queue=&q;
     pthread_t th;
-    if(pthread_create(&th,NULL,run13,&x[1])!=0){close(fd2);goto end;}
+    if(pthread_create(&th,NULL,run13,&x[1])!=0){drain14(&q);close(fd2);goto end;}
     j->total=size;j->got=0;
     slog("dual13 job=%d streams=2 size=%lld",j->id,size);
     run13(&x[0]);
     pthread_join(th,NULL);
+    drain14(&q);
     struct stat st;
     int second=close(fd2);
-    ok=!second && x[0].ok && x[1].ok && !j->cancel && !j->paused &&
+    ok=!q.error && !second && x[0].ok && x[1].ok && !j->cancel && !j->paused &&
         fstat(fd,&st)==0 && st.st_size==size && dl_file_magic_ok(tmp);
     slog("dual13 job=%d ok=%d first=%lld second=%lld",j->id,ok,x[0].r.got,x[1].r.got);
-    if(!ok && j->paused && !j->cancel && x[0].r.w.pos>0 && !x[0].r.w.error &&
-       !ftruncate(fd,x[0].r.w.pos) && dl_file_magic_ok(tmp) && !rename(tmp,part))
-        j->got=x[0].r.w.pos;
+    if(!ok && j->paused && !j->cancel && q.prefix>0 && !q.error &&
+       !ftruncate(fd,q.prefix) && dl_file_magic_ok(tmp) && !rename(tmp,part))
+        j->got=q.prefix;
 end:
     if(close(fd))ok=0;
     if(ok && !rename(tmp,part)){*total=size;j->got=size;return 1;}
