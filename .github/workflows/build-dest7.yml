@@ -1,4 +1,4 @@
-name: ActionMan dest8
+name: ActionMan dest9
 on:
   push:
     branches: [main]
@@ -33,6 +33,15 @@ jobs:
           cc -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 tests/integration7.c -lcurl -o testserver7
           python3 tests/integration7.py
           rm -f ca7.key ca7.crt ca7.srl test7.key test7.crt test7.csr test7.ext result7.part testserver7
+      - name: Test fresh partial and cancellation with mock API
+        working-directory: ${{ env.SRC }}
+        run: |
+          mkdir -p tb-fixture
+          printf 'test-only-test-only' > tb-fixture/torbox.key
+          cc -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 tbtest6.c native/service/vendor/cjson/cJSON.c -o tbtest9
+          ./tbtest9
+          rm -f tbtest9 tb-fixture/torbox.key
+          rmdir tb-fixture
       - name: Install PS5 SDK
         run: |
           curl -fL --retry 3 https://github.com/ps5-payload-dev/pacbrew-repo/releases/download/v0.41.1/ps5-payload-dev.tar.gz -o /tmp/pacbrew.tar.gz
@@ -52,12 +61,12 @@ jobs:
           cp "$BASE/PPSA99422/sce_sys/icon0.png" dist/PPSA99422/sce_sys/
           cp "$BASE/PPSA99422/sce_module/libc.prx" dist/PPSA99422/sce_module/
           cp -r "$SRC/LICENSES" dist/
-          strings dist/PPSA99422/eboot.bin | grep '2.9.19-dest8'
-          strings dist/PPSA99422/switchd.elf | grep '2.9.19-dest8'
-          printf 'dest8: descarga TorBox de una conexion, buffer de 1 MiB y registros perf7. Pruebas HTTPS en Actions; sin pruebas en consola. Instalar PPSA99422 y conservar torbox.key. perf7 en service.log.\n' > dist/LEEME.txt
-          (cd dist && zip -qr ../SwitchStore-2.9.19-dest8-PS5.zip PPSA99422 LICENSES LEEME.txt)
+          strings dist/PPSA99422/eboot.bin | grep '2.9.19-dest9'
+          strings dist/PPSA99422/switchd.elf | grep '2.9.19-dest9'
+          printf 'dest9: elimina parciales obsoletos al crear un trabajo, informa de la preparacion y permite cancelar peticiones. Conserva una conexion, buffer de 1 MiB y perf7; pruebas en Actions, no en consola. Instalar PPSA99422 y conservar torbox.key.\n' > dist/LEEME.txt
+          (cd dist && zip -qr ../SwitchStore-2.9.19-dest9-PS5.zip PPSA99422 LICENSES LEEME.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: SwitchStore-2.9.19-dest8-PS5
-          path: SwitchStore-2.9.19-dest8-PS5.zip
+          name: SwitchStore-2.9.19-dest9-PS5
+          path: SwitchStore-2.9.19-dest9-PS5.zip
           if-no-files-found: error

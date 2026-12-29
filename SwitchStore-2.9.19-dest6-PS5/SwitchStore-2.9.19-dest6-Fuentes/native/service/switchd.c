@@ -38,7 +38,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 
-#define SVC_VERSION "2.9.19-dest8"
+#define SVC_VERSION "2.9.19-dest9"
 #define ROMSLAB "https://romslab.com"
 #ifndef UPDATE_API_URL
 #define UPDATE_API_URL "https://api.github.com/repos/DoctorXGR/switch-store/releases/latest"
@@ -4756,7 +4756,7 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     /* PS5 runtime regression: curl_multi can stall before receiving data.
        Keep the known-working easy transfer; retain buffered writes and meters.
        Parallel experiments remain in transfer7.h for host-side tests only. */
-    if(via_tb)slog("TorBox: single transfer (dest8), buffered writes enabled");
+    if(via_tb)slog("TorBox: single transfer (dest9), buffered writes enabled");
     while (attempt < 8) {
         if (j->cancel) { snprintf(err, errcap, "cancelled"); return -1; }
         if (j->paused) {
@@ -5228,11 +5228,32 @@ static void migrate_eglantine_layout(void) {
 
 #include "destinations.h"
 #include "folder_scan.h"
+#include "fresh_part.h"
+static void tb_job_report(void *ctx, const char *msg) {
+    job_t *j = ctx;
+    pthread_mutex_lock(&g_jobs_lock);
+    if (!j->cancel && !j->paused)
+        snprintf(j->message, sizeof j->message, "%s", msg);
+    pthread_mutex_unlock(&g_jobs_lock);
+    slog("job %d: %s", j->id, msg);
+}
 static void* job_thread_main(void* arg) {
     job_t* j = (job_t*)arg;
     int job_id = j->id;
     slog("job %d start: wp=%d kind=%s host=%s url=%.120s", job_id, j->wp_id, j->kind, j->host, "[private]");
     if (j->cancel) { job_fail(j, "cancelled"); return NULL; }
+
+    /* Job IDs restart with the service. Only retries within THIS worker may
+       reuse its partial; a new worker never inherits bytes from an old job. */
+    char stale_part[600];
+    snprintf(stale_part, sizeof stale_part, DL_DIR "/job%d.part", job_id);
+    int fresh = fresh_part(stale_part);
+    if (fresh < 0) {
+        slog("job %d: stale partial cleanup failed (errno=%d)", job_id, errno);
+        job_fail(j, "No se pudo limpiar el archivo temporal anterior");
+        return NULL;
+    }
+    if (fresh > 0) slog("job %d: removed stale partial from previous session", job_id);
 
     /* share.zip links are checked first: a cached detail JSON from older builds
        may still carry host="direct" for them (the "#Name.7z" fragment used to
@@ -5252,7 +5273,7 @@ static void* job_thread_main(void* arg) {
         j->state=JS_BROWSER;
         snprintf(j->message,sizeof j->message,"TorBox: preparando el archivo...");
         pthread_mutex_unlock(&g_jobs_lock);
-        if(!tb_resolve(j->option_url,&j->cancel,tb_url,sizeof tb_url,tb_name,sizeof tb_name,tb_err,sizeof tb_err)){
+        if(!tb_resolve(j->option_url,&j->cancel,tb_url,sizeof tb_url,tb_name,sizeof tb_name,tb_err,sizeof tb_err,tb_job_report,j) || j->cancel){
             job_fail(j,tb_err);return NULL;
         }
         pthread_mutex_lock(&g_jobs_lock);

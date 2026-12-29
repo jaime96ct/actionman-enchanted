@@ -204,6 +204,8 @@ static struct archive* open_archive(const char* path, const char* pw) {
     archive_read_support_format_all(a);
     if (pw && *pw) archive_read_add_passphrase(a, pw);
     if (archive_read_open_filename(a, path, 256 * 1024) != ARCHIVE_OK) {
+        const char *detail = archive_error_string(a);
+        slog("extract: cannot open archive (errno=%d): %.120s", archive_errno(a), detail ? detail : "unknown");
         archive_read_free(a);
         return NULL;
     }
