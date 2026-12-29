@@ -37,7 +37,7 @@
 #include "audio.h"
 #include "brand_am.h"
 
-#define APP_VERSION "2.9.19-dest9"
+#define APP_VERSION "2.9.19-dest10"
 #define SERVICE_BASE "http://127.0.0.1:34279"
 /* The title's own package is mounted read-only at /app0 on every loader
    (ShadowMountPlus, fake apps), so the bundled payloads live there. /data is
@@ -2866,7 +2866,7 @@ static void draw_service_starting(void) {
         uint32_t col = ((uint32_t)alpha << 24) | 0xFFFFFFu;
         ui_circle(px, py, 3.6f, col);
     }
-    ui_text_center(F_H1, 960, 408, app.inproc_started ? "Servicio interno" : "Iniciando tienda (dest9)", C_TEXT);
+    ui_text_center(F_H1, 960, 408, app.inproc_started ? "Servicio interno" : "Iniciando tienda (dest10)", C_TEXT);
     if (app.svc_err[0]) {
         ui_text_center(F_SM, 960, 482, app.svc_err, C_AMBER);
         ui_text_center(F_SMALL, 960, 518,
@@ -3277,7 +3277,7 @@ static void draw_job_panel(int x, int y, int w, int h) {
         }
         ui_text_clip(F_SMALL, tx, y + 132, innerw, line, C_TEXT3);
     } else if (!strcmp(st, "extracting")) {
-        ui_text(F_TITLE, tx, ty, "Unpacking archive", C_TEXT);
+        ui_text_clip(F_TITLE, tx, ty, innerw-120, app.job_msg[0]?app.job_msg:"Unpacking archive", C_TEXT);
         double got = app.job_got, total = app.job_total;
         if (total > 0 && got >= total) got = total * 0.98;
         int pct = total > 0 ? (int)(100.0 * got / total) : 0;
@@ -4028,7 +4028,7 @@ static void draw_downloads(void) {
                 fmt_bytes(d->got, a, sizeof a);
                 fmt_bytes(d->total, b, sizeof b);
                 fmt_eta(d->total - d->got, d->speed, eta, sizeof eta);
-                snprintf(line, sizeof line, "Unpacking %s  Β·  %s / %s%s%s", d->saved[0] ? d->saved : "archive", a, b,
+                snprintf(line, sizeof line, "%s  Β·  %s / %s%s%s", d->message[0] ? d->message : "Unpacking", a, b,
                          eta[0] ? "  Β·  " : "", eta);
             } else if (!strcmp(d->state, "paused")) {
                 char a[32], b[32];

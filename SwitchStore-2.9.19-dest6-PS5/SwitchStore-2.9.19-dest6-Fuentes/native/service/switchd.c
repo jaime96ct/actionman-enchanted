@@ -38,7 +38,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 
-#define SVC_VERSION "2.9.19-dest9"
+#define SVC_VERSION "2.9.19-dest10"
 #define ROMSLAB "https://romslab.com"
 #ifndef UPDATE_API_URL
 #define UPDATE_API_URL "https://api.github.com/repos/DoctorXGR/switch-store/releases/latest"
@@ -4740,6 +4740,27 @@ static void dl_body_snippet(const char* path, char* out, size_t cap) {
     out[o] = 0;
 }
 
+#include "ready10.h"
+/* Completed archive paths are keyed by the exact source identity. The
+   successful transfer's rename is the completion marker, not job%d.part. */
+static void download_name10(job_t *j,const char *safe,char *out,size_t cap) {
+    const char *ext=ready10_ext(safe);
+    if(ext){char key[65];ready10_key(j->wp_id,j->kind,j->host,j->option_url,key);ready10_name(key,ext,out,cap);}
+    else snprintf(out,cap,"%s",safe);
+}
+static int recover_ready10(job_t *j,char *saved,size_t cap) {
+    const char *exts[]={".rar",".zip",".7z",NULL};
+    char key[65];ready10_key(j->wp_id,j->kind,j->host,j->option_url,key);
+    for(int i=0;exts[i];i++){
+        char name[90],path[600];struct stat st;
+        ready10_name(key,exts[i],name,sizeof name);
+        snprintf(path,sizeof path,DL_DIR "/%s",name);
+        if(lstat(path,&st)==0 && S_ISREG(st.st_mode) && st.st_size>0 && dl_file_magic_ok(path)){
+            snprintf(saved,cap,"%s",name);return 1;
+        }
+    }
+    return 0;
+}
 /* Downloads url into DL_DIR/<filename>; on success fills saved_name and returns 0. */
 static int download_to_file(job_t* j, const char* url, const char* fallback_name, long long known_total,
                             char* out_name, size_t out_cap, char* err, size_t errcap) {
@@ -4756,7 +4777,7 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     /* PS5 runtime regression: curl_multi can stall before receiving data.
        Keep the known-working easy transfer; retain buffered writes and meters.
        Parallel experiments remain in transfer7.h for host-side tests only. */
-    if(via_tb)slog("TorBox: single transfer (dest9), buffered writes enabled");
+    if(via_tb)slog("TorBox: single transfer (dest10), buffered writes enabled");
     while (attempt < 8) {
         if (j->cancel) { snprintf(err, errcap, "cancelled"); return -1; }
         if (j->paused) {
@@ -4936,9 +4957,9 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
                 if (!name[0]) snprintf(name, sizeof name, "%s", fallback_name && fallback_name[0] ? fallback_name : "download.rar");
                 char safe[260];
                 safe_filename(name, safe, sizeof safe);
-                snprintf(out_name, out_cap, "%s", safe);
+                download_name10(j,safe,out_name,out_cap);
                 char final_path[620];
-                snprintf(final_path, sizeof final_path, DL_DIR "/%s", safe);
+                snprintf(final_path, sizeof final_path, DL_DIR "/%s", out_name);
                 if (rename(part, final_path) != 0) {
                     snprintf(err, errcap, "cannot move download into place (%d)", errno);
                     return -1;
@@ -5002,9 +5023,9 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     if (known_total > 0 && size == known_total && dl_file_magic_ok(part)) {
         char safe[260];
         safe_filename(fallback_name && fallback_name[0] ? fallback_name : "download.rar", safe, sizeof safe);
-        snprintf(out_name, out_cap, "%s", safe);
+        download_name10(j,safe,out_name,out_cap);
         char final_path[620];
-        snprintf(final_path, sizeof final_path, DL_DIR "/%s", safe);
+        snprintf(final_path, sizeof final_path, DL_DIR "/%s", out_name);
         if (rename(part, final_path) != 0) {
             snprintf(err, errcap, "cannot move download into place (%d)", errno);
             return -1;
@@ -5073,13 +5094,16 @@ static void cleanup_download_files(int job_id, const char* saved) {
     unlink(p);
 }
 
-/* Startup sweep: nothing left in the work directory is needed after a restart. */
+/* Startup sweep: remove only incomplete numeric app-owned downloads.
+   Completed archives and unknown files are recoverable; never delete them. */
 static void sweep_download_dir(void) {
     DIR* d = opendir(DL_DIR);
     if (!d) return;
     struct dirent* e;
     while ((e = readdir(d))) {
-        if (e->d_name[0] == '.') continue;
+        if(strncmp(e->d_name,"job",3))continue;
+        const char *digits=e->d_name+3;size_t len=strspn(digits,"0123456789");
+        if(!len || strcmp(digits+len,".part"))continue;
         char p[700];
         snprintf(p, sizeof p, DL_DIR "/%s", e->d_name);
         struct stat st;
@@ -5254,6 +5278,12 @@ static void* job_thread_main(void* arg) {
         return NULL;
     }
     if (fresh > 0) slog("job %d: removed stale partial from previous session", job_id);
+    char saved[260] = {0}, err[300] = {0};
+    int rc=0;
+    if(recover_ready10(j,saved,sizeof saved)){
+        slog("job %d: recovered completed archive %s",job_id,saved);
+        goto unpack_ready;
+    }
 
     /* share.zip links are checked first: a cached detail JSON from older builds
        may still carry host="direct" for them (the "#Name.7z" fragment used to
@@ -5392,8 +5422,7 @@ static void* job_thread_main(void* arg) {
         return NULL;
     }
 
-    char saved[260] = {0}, err[300] = {0};
-    int rc = download_to_file(j, j->direct_url, j->expected_filename, j->total, saved, sizeof saved, err, sizeof err);
+    rc = download_to_file(j, j->direct_url, j->expected_filename, j->total, saved, sizeof saved, err, sizeof err);
     if (rc != 0 && !j->cancel && is_fk) {
         /* The signed gateway token may have expired or the edge refused it:
            resolve the FileKeeper share page once more and retry. */
@@ -5435,6 +5464,7 @@ static void* job_thread_main(void* arg) {
         else job_fail(j, err[0] ? err : "download failed");
         return NULL;
     }
+unpack_ready:
     if (j->cancel) { job_fail(j, "cancelled"); return NULL; }
     int job_is_update = (!strcmp(j->kind, "update") || !strcmp(j->kind, "dlc"));
     const char *rom_dir = j->rom_dir, *upd_dir = j->upd_dir;
@@ -5444,6 +5474,7 @@ static void* job_thread_main(void* arg) {
     pthread_mutex_lock(&g_jobs_lock);
     snprintf(j->saved_name, sizeof j->saved_name, "%s", saved);
     j->state = JS_EXTRACTING;
+    j->started_ms=now_ms();
     snprintf(j->message, sizeof j->message, "Unpacking %s...", saved);
     j->got = 0;
     {
@@ -5476,7 +5507,7 @@ static void* job_thread_main(void* arg) {
         if (move_file(archive_path, dest) != 0) {
             free(before_roms);
             free(before_upds);
-            cleanup_download_files(job_id, saved);
+            cleanup_download_files(job_id, NULL);
             job_fail(j, "could not move the game into selected folder");
             return NULL;
         }
@@ -5493,10 +5524,13 @@ static void* job_thread_main(void* arg) {
         ex.cancel = &j->cancel;
         ex.done_bytes = &j->got;
         ex.total_bytes = &j->total;
+        ex.report=tb_job_report;
+        ex.report_ctx=j;
         rc = extract_archive(&ex);
-        /* Never keep the archive (or a partial file) after an unpack attempt:
-           only the unpacked .nsp files belong in Eglantine's folders. */
-        cleanup_download_files(job_id, saved);
+        /* Preserve the completed archive whenever extraction fails or the
+           worker is interrupted. Selecting the same source retries unpack. */
+        cleanup_download_files(job_id,rc==0?saved:NULL);
+        if(rc!=0)slog("job %d: completed archive retained: %s",job_id,archive_path);
         j->dialog_opened = 0;
         if (rc != 0) {
             free(before_roms);
@@ -7467,8 +7501,7 @@ int switchd_main(void) {
     slog("switchd %s starting", SVC_VERSION);
 
     sweep_download_dir();
-    sweep_archive_files(EGL_ROMS);
-    sweep_archive_files(EGL_UPD);
+    /* User destination folders are not a temporary download cache. */
     migrate_eglantine_layout();
     cleanup_legacy_switchstore();
     refresh_space();

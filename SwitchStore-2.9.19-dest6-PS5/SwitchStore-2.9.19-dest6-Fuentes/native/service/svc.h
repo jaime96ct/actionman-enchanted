@@ -73,6 +73,8 @@ typedef struct {
     volatile int* cancel;
     volatile long long* done_bytes;
     volatile long long* total_bytes;
+    void (*report)(void *,const char *);
+    void *report_ctx;
     char err[256];
 } extract_req_t;
 int extract_archive(extract_req_t* req);

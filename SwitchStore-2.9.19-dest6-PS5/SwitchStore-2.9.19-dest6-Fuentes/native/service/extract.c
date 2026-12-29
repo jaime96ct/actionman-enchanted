@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <sys/stat.h>
+#include <limits.h>
 
 static const char* PASSWORDS[] = {
     "", "DLPSGAME.COM", "[DLPSGAME.COM]", "SuperPSX", "www.DLPSGAME.COM",
@@ -229,7 +230,7 @@ static int run_extract(struct archive* a, extract_req_t* req, int* extracted, in
     *extracted = 0;
     *canceled = 0;
     *dump_like = 0;
-    unsigned char* buf = malloc(256 * 1024);
+    unsigned char* buf = malloc(1024 * 1024);
     if (!buf) {
         snprintf(req->err, sizeof req->err, "out of memory");
         return -1;
@@ -278,9 +279,12 @@ static int run_extract(struct archive* a, extract_req_t* req, int* extracted, in
             return -1;
         }
         long long written = 0;
+        long long entry_size=archive_entry_size(entry);
+        if(req->total_bytes && entry_size>0 && *req->total_bytes<=LLONG_MAX-entry_size)
+            *req->total_bytes+=entry_size;
         ssize_t n;
         int wfail = 0;
-        while ((n = archive_read_data(a, buf, 256 * 1024)) > 0) {
+        while ((n = archive_read_data(a, buf, 1024 * 1024)) > 0) {
             if (req->cancel && *req->cancel) {
                 close(fd);
                 unlink(part);
@@ -456,17 +460,25 @@ static void ensure_utf8_locale(void) {
     }
 }
 
+#include "wfm_extract10.h"
+
 int extract_archive(extract_req_t* req) {
     req->err[0] = 0;
     ensure_utf8_locale();
     mkdir_p(req->dest_dir);
     if (req->update_dir && req->update_dir[0]) mkdir_p(req->update_dir);
+    int fast=w10_extract(req);
+    if(fast<=0)return fast;
+    if(req->report)req->report(req->report_ctx,"Libarchive: extrayendo archivo");
+    req->err[0]=0;
     char last_err[256] = "archive could not be opened";
     for (int i = 0; PASSWORDS[i]; i++) {
         struct archive* a = open_archive(req->archive_path, PASSWORDS[i]);
         if (!a) continue;
         int extracted = 0, canceled = 0, dump_like = 0;
         req->err[0] = 0;
+        if(req->done_bytes)*req->done_bytes=0;
+        if(req->total_bytes)*req->total_bytes=0;
         int r = run_extract(a, req, &extracted, &canceled, &dump_like);
         int aerr = archive_errno(a);
         archive_read_close(a);
