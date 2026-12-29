@@ -122,17 +122,17 @@ static int w10_extract(extract_req_t *req) {
     struct stat st;int recovering=lstat(stage,&st)==0;
     if(recovering && !S_ISDIR(st.st_mode)){snprintf(req->err,sizeof req->err,"WFM: ruta temporal no valida");return -1;}
     unsigned char *body=malloc(W10_MAX);
-    if(!body)return recovering?-1:1;
-    int fd=w10_connect(body);
+    if(!body){snprintf(req->err,sizeof req->err,"WFM: memoria insuficiente");return recovering?-1:1;}
+    int fd=w10_connect_diag(body,req->err,sizeof req->err);
     if(fd<0){
         free(body);
         if(recovering){snprintf(req->err,sizeof req->err,"WFM: extraccion anterior pendiente; inicia el helper");return -1;}
-        slog("WFM10: helper not running, using libarchive");
+        slog("WFM10: %s",req->err);
         return 1;
     }
     if(!recovering){
-        if(mkdir(stage,0777)!=0){close(fd);free(body);return 1;}
-        if(!w10_owned_stage(stage,hex,1)){w10_remove_stage(stage,0);close(fd);free(body);return 1;}
+        if(mkdir(stage,0777)!=0){snprintf(req->err,sizeof req->err,"WFM: crear carpeta temporal (errno %d)",errno);close(fd);free(body);return 1;}
+        if(!w10_owned_stage(stage,hex,1)){snprintf(req->err,sizeof req->err,"WFM: fallo al marcar carpeta temporal");w10_remove_stage(stage,0);close(fd);free(body);return 1;}
     }
     if(req->done_bytes)*req->done_bytes=0;
     if(req->total_bytes)*req->total_bytes=0;

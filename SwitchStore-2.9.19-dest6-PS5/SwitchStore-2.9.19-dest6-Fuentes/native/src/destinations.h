@@ -58,6 +58,7 @@ static void dest_result(job_t *j) {
     }
     if(j->folders) json_free(j->folders);
 }
+static int extract_choice=1;
 static void dest_open(void) {
     memset(&picker,0,sizeof picker);
     picker.open = 1;
@@ -115,10 +116,15 @@ static void dest_input(void) {
             }
         }
         if (g_hits[PB_B]) { picker.open=0; return; }
-        if (g_hits[PB_UP]) picker.row=(picker.row+2)%3;
-        if (g_hits[PB_DOWN]) picker.row=(picker.row+1)%3;
+        if (g_hits[PB_UP]) picker.row=(picker.row+3)%4;
+        if (g_hits[PB_DOWN]) picker.row=(picker.row+1)%4;
+        if(picker.row==2){
+            if(g_hits[PB_LEFT])extract_choice=1+(extract_choice+1)%3;
+            else if(g_hits[PB_RIGHT]||g_hits[PB_A])extract_choice=1+extract_choice%3;
+            return;
+        }
         if (!g_hits[PB_A]) return;
-        if (picker.row == 2) {
+        if (picker.row == 3) {
             memcpy(chosen, picker.draft, sizeof chosen);
             picker.open=0;
             app.start_dl_queued=1;
@@ -159,7 +165,8 @@ static void dest_input(void) {
     }
 }
 static void dest_draw(void) {
-    const char *labels[]={"Juego (ROM)", "Actualizaciones y DLC", "Iniciar descarga"};
+    const char *labels[]={"Juego (ROM)", "Actualizaciones y DLC", "Extraccion  < / >", "Iniciar descarga"};
+    const char *methods[]={"","WFM 7-Zip (requiere helper activo)","Libarchive","Manual: guardar comprimido en /mnt/usb0/ActionMan-temp"};
     ui_rect(0,0,1920,1080,0xCB000000u);
     ui_rect(230,110,1460,860,0xFF11202Bu);
     ui_text(F_H1,300,162,(picker.browsing||picker.editing)?labels[picker.row]:"Guardar en",C_TEXT);
@@ -179,13 +186,14 @@ static void dest_draw(void) {
             ui_text(F_BODY,300,850,"Triangulo  Aceptar ruta     Circulo  Cancelar",C_TEXT2);
             return;
         }
-        for(int i=0;i<3;i++) {
-            int y=285+i*164;
-            ui_rect(290,y,1340,i==2?88:140,i==picker.row?0xFF136557u:0xFF1E3445u);
+        for(int i=0;i<4;i++) {
+            int y=246+i*150;
+            ui_rect(290,y,1340,i==3?88:136,i==picker.row?0xFF136557u:0xFF1E3445u);
             ui_text(F_TITLE,320,y+24,labels[i],C_TEXT);
+            if(i==2) ui_text(F_BODY,320,y+78,methods[extract_choice],C_TEXT2);
             if(i<2) ui_text_clip(F_BODY,320,y+78,1260,picker.draft[i],C_TEXT2);
         }
-        ui_text(F_BODY,300,876,"Izq / Der  Cambiar ruta     X  Abrir o confirmar     Cuadrado  Escribir     Circulo  Cancelar",C_TEXT2);
+        ui_text(F_BODY,300,876,"Izq / Der  Cambiar     X  Abrir o confirmar     Cuadrado  Escribir     Circulo  Cancelar",C_TEXT2);
         return;
     }
     ui_text_clip(F_BODY,300,240,1300,picker.path[0]?picker.path:"Almacenamiento",C_GREEN);

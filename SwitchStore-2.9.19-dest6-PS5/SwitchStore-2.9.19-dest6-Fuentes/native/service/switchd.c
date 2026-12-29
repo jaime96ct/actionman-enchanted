@@ -38,7 +38,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 
-#define SVC_VERSION "2.9.19-dest18"
+#define SVC_VERSION "2.9.19-dest19"
 #define ROMSLAB "https://romslab.com"
 #ifndef UPDATE_API_URL
 #define UPDATE_API_URL "https://api.github.com/repos/DoctorXGR/switch-store/releases/latest"
@@ -3590,6 +3590,7 @@ typedef struct {
     int thread_started;
     int thread_running; /* 1 until the worker wrapper has fully returned */
     char rom_dir[240], upd_dir[240];
+    int extract_mode;
 } job_t;
 
 #define MAX_JOBS 12
@@ -4502,7 +4503,7 @@ static int resolve_dlarchive(const char* share_url, volatile int* cancel, char* 
 /* ---- download with libcurl ---- */
 static int dl_file_magic_ok(const char *);
 #include "transfer7.h"
-/* dest18: tune only new file-transfer sockets, before the TCP handshake. */
+/* dest19: tune only new file-transfer sockets, before the TCP handshake. */
 static int receive_buffer11(void *user, curl_socket_t fd, curlsocktype purpose) {
     (void)user;
     if (purpose != CURLSOCKTYPE_IPCXN) return CURL_SOCKOPT_OK;
@@ -4792,7 +4793,7 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     int doh_n = 0;
     int doh_tried = 0;
     slog("seq18 job=%d streams=1 block=%d temp=%s",j->id,BLOCK7,DL_DIR);
-    if(via_tb)slog("TorBox: single transfer (dest18), buffered writes enabled");
+    if(via_tb)slog("TorBox: single transfer (dest19), buffered writes enabled");
     while (attempt < 8) {
         if (j->cancel) { snprintf(err, errcap, "cancelled"); return -1; }
         if (j->paused) {
@@ -5500,6 +5501,15 @@ unpack_ready:
     snprintf(archive_path, sizeof archive_path, DL_DIR "/%s", saved);
     pthread_mutex_lock(&g_jobs_lock);
     snprintf(j->saved_name, sizeof j->saved_name, "%s", saved);
+    if(j->extract_mode==3 && is_archive_name(saved)){
+        j->state=JS_DONE;
+        j->dialog_opened=0;
+        j->got=j->total;
+        snprintf(j->message,sizeof j->message,"Manual: %s",archive_path);
+        pthread_mutex_unlock(&g_jobs_lock);
+        slog("job %d: manual archive retained %s",job_id,archive_path);
+        return NULL;
+    }
     j->state = JS_EXTRACTING;
     j->started_ms=now_ms();
     snprintf(j->message, sizeof j->message, "Unpacking %s...", saved);
@@ -5552,6 +5562,7 @@ unpack_ready:
         ex.done_bytes = &j->got;
         ex.total_bytes = &j->total;
         ex.report=tb_job_report;
+        ex.extract_mode=j->extract_mode;
         ex.report_ctx=j;
         rc = extract_archive(&ex);
         /* Preserve the completed archive whenever extraction fails or the
@@ -5600,7 +5611,8 @@ static void* job_thread(void* arg) {
 }
 
 static int create_job(int wp_id, const char* title, const char* url, const char* host, const char* kind,
-                      const char* expected_filename, const char* rom, const char* upd, char* err, size_t errcap) {
+                      const char* expected_filename, const char* rom, const char* upd, int mode, char* err, size_t errcap) {
+    if(mode<0||mode>3){snprintf(err,errcap,"Modo de extraccion no valido");return -1;}
     int game_ok=destination_ok(rom);
     if (!game_ok || !destination_ok(upd)) {
         snprintf(err, errcap, "No se puede acceder a %s: %.128s",game_ok?"extras":"ROM",game_ok?(upd?upd:""):(rom?rom:""));
@@ -5624,9 +5636,9 @@ static int create_job(int wp_id, const char* title, const char* url, const char*
         int s = g_jobs[i].state;
         if (s == JS_DONE || s == JS_FAILED || s == JS_CANCELLED) continue;
         if (!strcmp(g_jobs[i].option_url, url)) {
-            if (strcmp(g_jobs[i].rom_dir,rom) || strcmp(g_jobs[i].upd_dir,upd)) {
+            if (mode!=g_jobs[i].extract_mode || strcmp(g_jobs[i].rom_dir,rom) || strcmp(g_jobs[i].upd_dir,upd)) {
                 pthread_mutex_unlock(&g_jobs_lock);
-                snprintf(err, errcap, "Ya se esta descargando en otra carpeta");
+                snprintf(err, errcap, "Ya se esta descargando con otra carpeta o modo");
                 return -1;
             }
             int id = g_jobs[i].id;
@@ -5651,6 +5663,7 @@ static int create_job(int wp_id, const char* title, const char* url, const char*
     }
     if (!slot) { pthread_mutex_unlock(&g_jobs_lock); snprintf(err, errcap, "too many active downloads"); return -1; }
     memset(slot, 0, sizeof *slot);
+    slot->extract_mode=mode;
     strcpy(slot->rom_dir, rom);
     strcpy(slot->upd_dir, upd);
     slot->used = 1;
@@ -7205,7 +7218,7 @@ static void handle_api(int fd, const char* method, const char* path, const char*
         }
         int id = create_job(wp_id, title, url, host, kind, fname,
                             custom_dest ? js(root,"romDir") : EGL_ROMS,
-                            custom_dest ? js(root,"updDir") : EGL_UPD, err, sizeof err);
+                            custom_dest ? js(root,"updDir") : EGL_UPD, ji(root,"extractMode",0), err, sizeof err);
         cJSON_Delete(root);
         if (id < 0) { respond_err(fd, 409, err); return; }
         cJSON* o = cJSON_CreateObject();
@@ -7220,7 +7233,7 @@ static void handle_api(int fd, const char* method, const char* path, const char*
         const char* url = js(root, "url");
         const char* fname = js(root, "filename");
         char err[200] = {0};
-        int id = create_job(900000, "Test capture", url, "test", "game", fname, EGL_ROMS, EGL_UPD, err, sizeof err);
+        int id = create_job(900000, "Test capture", url, "test", "game", fname, EGL_ROMS, EGL_UPD, 0, err, sizeof err);
         cJSON_Delete(root);
         if (id < 0) { respond_err(fd, 409, err); return; }
         cJSON* o = cJSON_CreateObject();

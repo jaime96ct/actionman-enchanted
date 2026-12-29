@@ -37,7 +37,7 @@
 #include "audio.h"
 #include "brand_am.h"
 
-#define APP_VERSION "2.9.19-dest18"
+#define APP_VERSION "2.9.19-dest19"
 #define SERVICE_BASE "http://127.0.0.1:34279"
 /* The title's own package is mounted read-only at /app0 on every loader
    (ShadowMountPlus, fake apps), so the bundled payloads live there. /data is
@@ -1494,8 +1494,8 @@ static void send_start_download(void) {
         json_escape_str(chosen[0], rom, sizeof rom);
         json_escape_str(chosen[1], upd, sizeof upd);
         bn = snprintf(j->s1, sizeof j->s1,
-                      "{\"wpId\":%d,\"title\":\"%s\",\"url\":\"%s\",\"host\":\"%s\",\"kind\":\"%s\",\"filename\":\"%s\",\"romDir\":\"%s\",\"updDir\":\"%s\"}",
-                      wp, e_title, e_url, e_host, e_kind, e_fn, rom, upd);
+                      "{\"wpId\":%d,\"title\":\"%s\",\"url\":\"%s\",\"host\":\"%s\",\"kind\":\"%s\",\"filename\":\"%s\",\"romDir\":\"%s\",\"updDir\":\"%s\",\"extractMode\":%d}",
+                      wp, e_title, e_url, e_host, e_kind, e_fn, rom, upd, extract_choice);
         j->kind = J_START_DL;
         logmsg("download start requested: wp=%d opt=%d host=%s kind=%s (%s)", wp, app.opt_sel, o->host, o->kind,
                o->label);
@@ -2866,7 +2866,7 @@ static void draw_service_starting(void) {
         uint32_t col = ((uint32_t)alpha << 24) | 0xFFFFFFu;
         ui_circle(px, py, 3.6f, col);
     }
-    ui_text_center(F_H1, 960, 408, app.inproc_started ? "Servicio interno" : "Iniciando tienda (dest18)", C_TEXT);
+    ui_text_center(F_H1, 960, 408, app.inproc_started ? "Servicio interno" : "Iniciando tienda (dest19)", C_TEXT);
     if (app.svc_err[0]) {
         ui_text_center(F_SM, 960, 482, app.svc_err, C_AMBER);
         ui_text_center(F_SMALL, 960, 518,
@@ -4037,7 +4037,8 @@ static void draw_downloads(void) {
                 snprintf(line, sizeof line, "Paused  Β·  %s / %s%s%s  Β·  Cross to resume  Β·  Triangle to cancel",
                          a, b, d->host[0] ? "  Β·  " : "", d->host);
             } else if (!strcmp(d->state, "done")) {
-                snprintf(line, sizeof line, "%s%s%s", d->saved[0] ? d->saved : "Saved", d->saved[0] ? "  Β·  " : "",
+                if(!strncmp(d->message,"Manual:",7)) snprintf(line,sizeof line,"%s",d->message);
+                else snprintf(line, sizeof line, "%s%s%s", d->saved[0] ? d->saved : "Saved", d->saved[0] ? "  Β·  " : "",
                          "Guardado");
             } else if (!strcmp(d->state, "failed")) {
                 snprintf(line, sizeof line, "%s", d->error[0] ? d->error : (d->message[0] ? d->message : "Download failed"));

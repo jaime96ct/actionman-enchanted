@@ -62,7 +62,8 @@ static int w10_read(int fd,int timeout,unsigned *type,uint64_t *id,unsigned char
     if(*n>W10_MAX || (*n && w10_io(fd,body,*n,0)<0))return -1;
     return 1;
 }
-static int w10_connect(unsigned char *body) {
+static int w10_connect_diag(unsigned char *body,char *msg,size_t cap) {
+    if(msg)snprintf(msg,cap,"WFM: error al crear socket");
     int fd=socket(AF_UNIX,SOCK_STREAM,0);
     if(fd<0)return -1;
     struct sockaddr_un a;memset(&a,0,sizeof a);a.sun_family=AF_UNIX;
@@ -74,10 +75,19 @@ static int w10_connect(unsigned char *body) {
     struct timeval t={.tv_sec=5,.tv_usec=0};
     setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&t,sizeof t);setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&t,sizeof t);
     unsigned type;uint64_t id;uint32_t n;
-    if(connect(fd,(struct sockaddr*)&a,sizeof a)!=0 || w10_send(fd,W10_PING,1,NULL,0)<0 ||
-       w10_read(fd,3000,&type,&id,body,&n)!=1 || type!=W10_PONG || id!=1 || n!=0){close(fd);return -1;}
-    return fd;
+    if(connect(fd,(struct sockaddr*)&a,sizeof a)!=0){
+        int e=errno;
+        if(msg)snprintf(msg,cap,"WFM: conexion fallida (errno %d). Comprueba wfm-7zip-helper.elf",e);
+    }else if(w10_send(fd,W10_PING,1,NULL,0)<0){
+        if(msg)snprintf(msg,cap,"WFM: fallo al enviar PING");
+    }else if(w10_read(fd,3000,&type,&id,body,&n)!=1){
+        if(msg)snprintf(msg,cap,"WFM: helper sin respuesta al PING");
+    }else if(type!=W10_PONG || id!=1 || n!=0){
+        if(msg)snprintf(msg,cap,"WFM: respuesta PONG incompatible");
+    }else {if(msg)msg[0]=0;return fd;}
+    close(fd);return -1;
 }
+static int w10_connect(unsigned char *body){return w10_connect_diag(body,NULL,0);}
 static int w10_submit(int fd,uint64_t id,const char *source,const char *stage,const char *password) {
     size_t a=strlen(source),b=strlen(stage),c=strlen(password),n=24+a+b+c;
     if(!a || !b || n>W10_MAX || a>262144 || b>262144 || c>262144)return -1;

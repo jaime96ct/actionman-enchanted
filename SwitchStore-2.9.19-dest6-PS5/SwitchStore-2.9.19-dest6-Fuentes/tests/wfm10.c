@@ -109,5 +109,12 @@ int main(void){
     write_fixture(src,"test only");assert(with_mock(&req,SUCCESS)==0 && access(src,F_OK)!=0);
     snprintf(src,sizeof src,"%s/fallback.zip",here);zip_fixture(src);
     assert(extract_archive(&req)==0 && access("upd/fallback.nsp",F_OK)==0 && access(src,F_OK)!=0);
+    assert(unlink("upd/fallback.nsp")==0);
+    zip_fixture(src);
+    req.extract_mode=1;
+    assert(extract_archive(&req)<0 && strstr(req.err,"WFM") && access(src,F_OK)==0);
+    req.extract_mode=2;
+    assert(extract_archive(&req)==0 && access("upd/fallback.nsp",F_OK)==0 && access(src,F_OK)!=0);
+    puts("OK: strict WFM retention and explicit libarchive");
     puts("OK: archive identity, WFM progress, error retention, detach/reattach, destination routing, fallback ZIP");
 }

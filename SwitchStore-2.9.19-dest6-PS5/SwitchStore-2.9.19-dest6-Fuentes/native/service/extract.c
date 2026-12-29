@@ -467,8 +467,14 @@ int extract_archive(extract_req_t* req) {
     ensure_utf8_locale();
     mkdir_p(req->dest_dir);
     if (req->update_dir && req->update_dir[0]) mkdir_p(req->update_dir);
-    int fast=w10_extract(req);
-    if(fast<=0)return fast;
+    if(req->extract_mode!=2){
+        int fast=w10_extract(req);
+        if(fast<=0)return fast;
+        if(req->extract_mode==1){
+            if(!req->err[0])snprintf(req->err,sizeof req->err,"WFM: formato o ruta incompatible; archivo conservado");
+            return -1;
+        }
+    }
     if(req->report)req->report(req->report_ctx,"Libarchive: extrayendo archivo");
     req->err[0]=0;
     char last_err[256] = "archive could not be opened";
