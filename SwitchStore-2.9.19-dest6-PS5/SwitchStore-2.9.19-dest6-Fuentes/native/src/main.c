@@ -37,7 +37,7 @@
 #include "audio.h"
 #include "brand_am.h"
 
-#define APP_VERSION "2.9.19-dest11"
+#define APP_VERSION "2.9.19-dest12"
 #define SERVICE_BASE "http://127.0.0.1:34279"
 /* The title's own package is mounted read-only at /app0 on every loader
    (ShadowMountPlus, fake apps), so the bundled payloads live there. /data is
@@ -2866,7 +2866,7 @@ static void draw_service_starting(void) {
         uint32_t col = ((uint32_t)alpha << 24) | 0xFFFFFFu;
         ui_circle(px, py, 3.6f, col);
     }
-    ui_text_center(F_H1, 960, 408, app.inproc_started ? "Servicio interno" : "Iniciando tienda (dest11)", C_TEXT);
+    ui_text_center(F_H1, 960, 408, app.inproc_started ? "Servicio interno" : "Iniciando tienda (dest12)", C_TEXT);
     if (app.svc_err[0]) {
         ui_text_center(F_SM, 960, 482, app.svc_err, C_AMBER);
         ui_text_center(F_SMALL, 960, 518,

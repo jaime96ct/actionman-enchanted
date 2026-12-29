@@ -139,14 +139,18 @@ static int tb_resolve(const char *url,volatile int *cancel,char *out,size_t size
     long long file=-1;
     int failures=0;
     long long started=now_ms();
-    for(int i=0;i<120 && !*cancel && now_ms()-started<600000;i++){
+    const char *phase="esperando respuesta";
+    int percent=-1;
+    for(int i=0;!*cancel && now_ms()-started<3600000LL;i++){
         cJSON_Delete(r);r=NULL;
-        if(i)for(int j=0;j<50 && !*cancel;j++)usleep(100000);
+        int ticks=(now_ms()-started<60000)?50:100;
+        if(i)for(int j=0;j<ticks && !*cancel;j++)usleep(100000);
         if(*cancel)goto done;
-        if(now_ms()-started>=600000)break;
+        if(now_ms()-started>=3600000LL)break;
         if(report){
-            char status[96];
-            snprintf(status,sizeof status,"TorBox: preparando archivo (%lld s)...",(now_ms()-started)/1000);
+            char status[120],suffix[24]="";
+            if(percent>=0)snprintf(suffix,sizeof suffix," %d%%",percent);
+            snprintf(status,sizeof status,"TorBox: %s%s (%lld s)",phase,suffix,(now_ms()-started)/1000);
             report(ctx,status);
         }
         snprintf(path,sizeof path,"myitem?id=%lld&bypass_cache=true&files=true",id);
@@ -159,10 +163,20 @@ static int tb_resolve(const char *url,volatile int *cancel,char *out,size_t size
             cJSON_ArrayForEach(item,data)if(tb_id(item,"id")==id){match=item;break;}
             data=match;
         }
-        if(tb_id(data,"id")!=id)continue;
+        if(tb_id(data,"id")!=id){phase="sin datos del archivo";percent=-1;continue;}
         const char *state=js(data,"download_state");
+        phase=!strcasecmp(state,"queued")?"en cola":
+              !strcasecmp(state,"downloading")?"descargando en TorBox":
+              !strcasecmp(state,"processing")?"procesando":"preparando archivo";
+        cJSON *progress=TB_GET(data,"progress");
+        percent=cJSON_IsNumber(progress) && progress->valuedouble>=0 && progress->valuedouble<=1?
+            (int)(100*progress->valuedouble):-1;
+        if(!strcasecmp(state,"cancelled") || !strcasecmp(state,"canceled")){
+            snprintf(err,cap,"TorBox: cancelado en origen");goto done;
+        }
         if(!strcasecmp(state,"error") || !strcasecmp(state,"failed")){snprintf(err,cap,"TorBox: fallo en origen");goto done;}
         if(!cJSON_IsTrue(TB_GET(data,"download_present")) && !cJSON_IsTrue(TB_GET(data,"download_finished")) && strcasecmp(state,"completed") && strcasecmp(state,"cached"))continue;
+        phase="esperando ID de archivo";
         cJSON *files=TB_GET(data,"files");
         if(cJSON_GetArraySize(files)>1){snprintf(err,cap,"TorBox: elige un enlace de un solo archivo");goto done;}
         cJSON *f=cJSON_GetArrayItem(files,0);
@@ -172,7 +186,7 @@ static int tb_resolve(const char *url,volatile int *cancel,char *out,size_t size
             break;
         }
     }
-    if(file<0 || *cancel){snprintf(err,cap,"TorBox: sigue pendiente, revisa tu cuenta");goto done;}
+    if(file<0 || *cancel){snprintf(err,cap,"TorBox: pendiente tras 60 min (%s)",phase);goto done;}
     if(report)report(ctx,"TorBox: archivo preparado, iniciando transferencia...");
     cJSON_Delete(r);
     r=NULL;

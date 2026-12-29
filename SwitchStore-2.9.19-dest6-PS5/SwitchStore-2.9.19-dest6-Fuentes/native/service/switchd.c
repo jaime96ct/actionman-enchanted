@@ -38,7 +38,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 
-#define SVC_VERSION "2.9.19-dest11"
+#define SVC_VERSION "2.9.19-dest12"
 #define ROMSLAB "https://romslab.com"
 #ifndef UPDATE_API_URL
 #define UPDATE_API_URL "https://api.github.com/repos/DoctorXGR/switch-store/releases/latest"
@@ -4502,7 +4502,7 @@ static int resolve_dlarchive(const char* share_url, volatile int* cancel, char* 
 /* ---- download with libcurl ---- */
 static int dl_file_magic_ok(const char *);
 #include "transfer7.h"
-/* dest11: tune only new file-transfer sockets, before the TCP handshake. */
+/* dest12: tune only new file-transfer sockets, before the TCP handshake. */
 static int receive_buffer11(void *user, curl_socket_t fd, curlsocktype purpose) {
     (void)user;
     if (purpose != CURLSOCKTYPE_IPCXN) return CURL_SOCKOPT_OK;
@@ -4793,7 +4793,7 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     /* PS5 runtime regression: curl_multi can stall before receiving data.
        Keep the known-working easy transfer; retain buffered writes and meters.
        Parallel experiments remain in transfer7.h for host-side tests only. */
-    if(via_tb)slog("TorBox: single transfer (dest11), buffered writes enabled");
+    if(via_tb)slog("TorBox: single transfer (dest12), buffered writes enabled");
     while (attempt < 8) {
         if (j->cancel) { snprintf(err, errcap, "cancelled"); return -1; }
         if (j->paused) {

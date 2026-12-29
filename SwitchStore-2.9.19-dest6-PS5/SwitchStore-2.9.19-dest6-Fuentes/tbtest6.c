@@ -22,7 +22,7 @@ static cJSON *tb_api(const char *key,const char *path,const char *link,char *err
     if(!strcmp(path,"hosters"))return cJSON_Parse(mode==1?"{\"data\":[]}":"{\"data\":[{\"status\":true,\"domains\":[\"gofile.io\"]}]}");
     assert(!strcmp(key,"test-only-test-only"));
     if(!strcmp(path,"createwebdownload")){assert(link);return cJSON_Parse("{\"data\":{\"webdownload_id\":\"42\"}}");}
-    if(strstr(path,"myitem?")){polls++;if(mode==5){*cancel=1;return NULL;}if(mode==6)return cJSON_Parse("{\"data\":{\"id\":42,\"download_state\":\"downloading\"}}");}
+    if(strstr(path,"myitem?")){polls++;if(mode==5){*cancel=1;return NULL;}if(mode==6 || (mode==7 && fake_ms<720000))return cJSON_Parse("{\"data\":{\"id\":42,\"download_state\":\"downloading\"}}");}
     if(mode==3)return cJSON_Parse("{\"data\":{\"id\":42,\"download_state\":\"failed\"}}");
     if(strstr(path,"myitem?id=42&"))return cJSON_Parse(mode==2?"{\"data\":{\"id\":42,\"download_finished\":true,\"files\":[{},{}]}}":"{\"data\":{\"id\":42,\"download_present\":true,\"files\":[{\"id\":0,\"name\":\"fixture.zip\"}]}}");
     assert(strstr(path,"web_id=42&file_id=0&redirect=false"));
@@ -42,21 +42,22 @@ int main(void){
     assert(!strcmp(js(cJSON_GetArrayItem(b,1),"host"),"TorBox pixeldrain.com"));
     assert(!strcmp(js(cJSON_GetArrayItem(b,2),"kind"),"dlc"));
     cJSON_Delete(a);cJSON_Delete(b);
-    for(mode=0;mode<7;mode++){
+    for(mode=0;mode<8;mode++){
         volatile int cancel=mode==4;char url[256]={0},file[100]={0},err[120]={0};calls=polls=reports=0;fake_ms=0;
         int ok=tb_resolve("https://gofile.io/d/demo",&cancel,url,sizeof url,file,sizeof file,err,sizeof err,report,NULL);
-        assert(ok==(mode==0));
+        assert(ok==(mode==0 || mode==7));
         if(ok){
-            assert(!strcmp(file,"fixture.zip")&&calls==3&&reports==4);
+            assert(!strcmp(file,"fixture.zip")&&calls==polls+2&&reports==polls+3);
             assert(!strcmp(url,"web_id=42&file_id=0"));
             char req[512];assert(tb_request_url(url,req,sizeof req));
             assert(!strcmp(req,"https://api.torbox.app/v1/api/webdl/requestdl?token=test-only-test-only&web_id=42&file_id=0&redirect=true"));
             assert(!tb_request_url(url,req,12));
         }
+        if(mode==7)assert(fake_ms==720000 && !strcmp(url,"web_id=42&file_id=0") && calls==polls+2);
         if(mode==1)assert(calls==1);
         if(mode==4)assert(!calls && !reports);
         if(mode==5)assert(cancel && !strcmp(err,"cancelled") && polls==1);
-        if(mode==6)assert(polls==120 && strstr(err,"pendiente") && fake_ms<600000);
+        if(mode==6)assert(polls==366 && strstr(err,"pendiente") && fake_ms==3600000);
     }
     const char *old=DATA_ROOT "/job1.part", *other=DATA_ROOT "/job2.part";
     FILE *f=fopen(old,"wb");assert(f);fputs("old download bytes",f);fclose(f);
