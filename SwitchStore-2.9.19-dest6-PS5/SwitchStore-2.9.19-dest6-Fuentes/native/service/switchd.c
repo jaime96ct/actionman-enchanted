@@ -38,7 +38,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 
-#define SVC_VERSION "2.9.19-dest17"
+#define SVC_VERSION "2.9.19-dest18"
 #define ROMSLAB "https://romslab.com"
 #ifndef UPDATE_API_URL
 #define UPDATE_API_URL "https://api.github.com/repos/DoctorXGR/switch-store/releases/latest"
@@ -4502,7 +4502,7 @@ static int resolve_dlarchive(const char* share_url, volatile int* cancel, char* 
 /* ---- download with libcurl ---- */
 static int dl_file_magic_ok(const char *);
 #include "transfer7.h"
-/* dest17: tune only new file-transfer sockets, before the TCP handshake. */
+/* dest18: tune only new file-transfer sockets, before the TCP handshake. */
 static int receive_buffer11(void *user, curl_socket_t fd, curlsocktype purpose) {
     (void)user;
     if (purpose != CURLSOCKTYPE_IPCXN) return CURL_SOCKOPT_OK;
@@ -4778,7 +4778,6 @@ static int recover_ready10(job_t *j,char *saved,size_t cap) {
     }
     return 0;
 }
-#include "dual13.h"
 /* Downloads url into DL_DIR/<filename>; on success fills saved_name and returns 0. */
 static int download_to_file(job_t* j, const char* url, const char* fallback_name, long long known_total,
                             char* out_name, size_t out_cap, char* err, size_t errcap) {
@@ -4792,8 +4791,8 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     char doh_ips[8][48];
     int doh_n = 0;
     int doh_tried = 0;
-    int tried13=0;
-    if(via_tb)slog("TorBox: single transfer (dest17), buffered writes enabled");
+    slog("seq18 job=%d streams=1 block=%d temp=%s",j->id,BLOCK7,DL_DIR);
+    if(via_tb)slog("TorBox: single transfer (dest18), buffered writes enabled");
     while (attempt < 8) {
         if (j->cancel) { snprintf(err, errcap, "cancelled"); return -1; }
         if (j->paused) {
@@ -4814,13 +4813,6 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
         }
         if (known_total > 0 && have == known_total) break;
         if (have > 0 && known_total > 0 && have > known_total) { unlink(part); have = 0; }
-        if(!tried13 && !via_tb && !have && !strcmp(j->host,"filekeeper") &&
-           fallback_name && *fallback_name && (known_total<=0 || known_total>=8LL*1024*1024)){
-            tried13=1;
-            if(parallel13(j,try_url,part,&known_total))break;
-            slog("dual13 job=%d returning to single path",j->id);
-            continue;
-        }
         int fd = open(part, have > 0 ? O_WRONLY | O_APPEND : O_WRONLY | O_CREAT | O_TRUNC, 0666);
         if (fd < 0) { snprintf(err, errcap, "cannot write download file"); return -1; }
         dl_t d;
