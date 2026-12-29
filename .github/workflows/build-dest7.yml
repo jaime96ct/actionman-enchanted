@@ -1,7 +1,7 @@
-name: ActionMan dest24
+name: Switchd startup diagnostic
 on:
   push:
-    branches: [main]
+    branches: [diag/switchd-dest24-startup]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,71 +23,32 @@ jobs:
           chmod +x /tmp/llvm.sh
           sudo /tmp/llvm.sh 21
           echo /usr/lib/llvm-21/bin >> "$GITHUB_PATH"
-      - name: Test transfer helpers on local HTTPS fixture
-        working-directory: ${{ env.SRC }}
-        run: |
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Local range fixture' -addext 'basicConstraints=critical,CA:TRUE' -keyout ca7.key -out ca7.crt
-          openssl req -new -newkey rsa:2048 -nodes -keyout test7.key -subj '/CN=127.0.0.1' -out test7.csr
-          printf 'subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > test7.ext
-          openssl x509 -req -in test7.csr -CA ca7.crt -CAkey ca7.key -CAcreateserial -out test7.crt -days 1 -extfile test7.ext
-          cc -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 tests/integration7.c -lcurl -o testserver7
-          python3 tests/integration7.py
-          cc -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 tests/integration13.c -lcurl -pthread -o testserver13
-          python3 tests/integration13.py
-          cc -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 tests/queue14.c -lcurl -pthread -o testqueue14
-          timeout 45 ./testqueue14
-          cc tests/usb15.c -o testusb15 && ./testusb15
-          rm -f ca7.key ca7.crt ca7.srl test7.key test7.crt test7.csr test7.ext result7.part testserver7
-      - name: Test fresh partial and cancellation with mock API
-        working-directory: ${{ env.SRC }}
-        run: |
-          mkdir -p tb-fixture
-          printf 'test-only-test-only' > tb-fixture/torbox.key
-          cc -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 tbtest6.c native/service/vendor/cjson/cJSON.c -o tbtest9
-          ./tbtest9
-          rm -f tbtest9 tb-fixture/torbox.key
-          rmdir tb-fixture
-      - name: Test extraction helper, recovery and local ZIP fallback
-        working-directory: ${{ env.SRC }}
-        run: |
-          cc -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 tests/wfm10.c -larchive -lcrypto -lpthread -o testwfm10
-          ./testwfm10
-          cc -O2 tests/resume24.c native/service/vendor/cjson/cJSON.c -o resume24
-          ./resume24
-      - name: Verify sequential writer beyond 5 GB with simulated output
-        working-directory: ${{ env.SRC }}
-        run: |
-          cc -D_FILE_OFFSET_BITS=64 -O2 tests/sequential18.c -o seq18
-          ./seq18
-          if grep -F 'parallel13(' native/service/switchd.c; then exit 1; fi
       - name: Install PS5 SDK
         run: |
           curl -fL --retry 3 https://github.com/ps5-payload-dev/pacbrew-repo/releases/download/v0.41.1/ps5-payload-dev.tar.gz -o /tmp/pacbrew.tar.gz
           sudo tar -xzf /tmp/pacbrew.tar.gz -C /
           test -x "$PS5_PAYLOAD_SDK/bin/prospero-clang"
-      - name: Compile native app and service
+      - name: Compile standalone service
         working-directory: ${{ env.SRC }}
         run: |
           bash native/build-service.sh
-          bash native/build.sh
-      - name: Package verifiable binaries
+          cp native/package/PPSA99422/switchd.elf "$GITHUB_WORKSPACE/switchd.elf"
+      - name: Verify startup markers and inspect runtime dependencies
         run: |
-          mkdir -p dist/PPSA99422/sce_sys dist/PPSA99422/sce_module
-          pkg="$SRC/native/package/PPSA99422"
-          cp "$pkg"/eboot.bin "$pkg"/switchd.elf "$pkg"/updater.elf dist/PPSA99422/
-          cp "$pkg/sce_sys/param.json" dist/PPSA99422/sce_sys/
-          cp "$BASE/PPSA99422/sce_sys/icon0.png" dist/PPSA99422/sce_sys/
-          cp "$BASE/PPSA99422/sce_module/libc.prx" dist/PPSA99422/sce_module/
-          cp -r "$SRC/LICENSES" dist/
-          strings dist/PPSA99422/switchd.elf | grep -F '/mnt/usb0/ActionMan-temp'
-          strings dist/PPSA99422/switchd.elf | grep -F 'seq18 job='
-          strings dist/PPSA99422/eboot.bin | grep '2.9.19-dest24'
-          strings dist/PPSA99422/switchd.elf | grep '2.9.19-dest24'
-          printf 'dest24: requiere USB0 para temporales en /mnt/usb0/ActionMan-temp. Sin extraccion automatica. Para segundo plano iniciar switchd.elf de esta version antes de la tienda. Circulo vuelve, triangulo en Downloads cancela. FileKeeper secuencial, una conexion, bloques de 1 MiB. Ver seq18 y perf7. Conservar torbox.key.\n' > dist/LEEME.txt
-          cp dist/PPSA99422/switchd.elf dist/switchd.elf
-          (cd dist && zip -qr ../SwitchStore-2.9.19-dest24-PS5.zip PPSA99422 switchd.elf LICENSES LEEME.txt)
+          set -eu
+          readelf -h -l -d switchd.elf > elf-info.txt
+          grep -E 'NEEDED|Entry point|Machine:' elf-info.txt || true
+          strings switchd.elf > markers.txt
+          grep -F 'switchd-boot24.log' markers.txt
+          grep -F 'ready accept loop' markers.txt
+          grep -F 'mode=external' markers.txt
+          grep -F '2.9.19-dest24' markers.txt
+          sha256sum switchd.elf > SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: SwitchStore-2.9.19-dest24-PS5
-          path: SwitchStore-2.9.19-dest24-PS5.zip
+          name: switchd-dest24-diagnostico
+          path: |
+            switchd.elf
+            elf-info.txt
+            SHA256.txt
           if-no-files-found: error

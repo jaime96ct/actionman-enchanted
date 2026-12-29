@@ -7060,6 +7060,7 @@ static void handle_api(int fd, const char* method, const char* path, const char*
         cJSON* o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "service", "switchd");
         cJSON_AddStringToObject(o, "version", SVC_VERSION);
+        cJSON_AddStringToObject(o,"diagnostic","boot24");
 #ifdef SWITCHD_INPROC
         cJSON_AddBoolToObject(o,"external24",0);
 #else
@@ -7606,14 +7607,34 @@ static void* conn_thread(void* arg) {
 
 /* ------------------------------------------------------------------ main */
 
+/* Independent of the store logger, its mutex and the catalogue. */
+static void boot24(const char *msg,size_t n){
+    int fd=open("/data/switchd-boot24.log",O_WRONLY|O_APPEND|O_CREAT,0600);
+    if(fd<0)fd=open(DATA_ROOT "/boot24.log",O_WRONLY|O_APPEND|O_CREAT,0600);
+    if(fd>=0){ssize_t ignored=write(fd,msg,n);(void)ignored;close(fd);}
+}
+#define MARK24(m) boot24(m "\n",sizeof(m "\n")-1)
+static void diag24(const char *msg,int code){
+    char b[96];int n=snprintf(b,sizeof b,"%s code=%d\n",msg,code);
+    if(n>0&&n<(int)sizeof b)boot24(b,(size_t)n);
+    errno=code;
+}
+__attribute__((constructor)) static void first24_constructor(void){MARK24("00 constructor");}
 int switchd_main(void) {
+    MARK24("02 before signal");
     signal(SIGPIPE, SIG_IGN);
+    MARK24("3 mkdir_p DATA_ROOT");
     mkdir_p(DATA_ROOT);
+    MARK24("4 mkdir_p COVERS_DIR");
     mkdir_p(COVERS_DIR);
+    MARK24("5 mkdir_p POSTS_DIR");
     mkdir_p(POSTS_DIR);
     /* USB staging is checked for each job, including hot-plug. */
+    MARK24("6 mkdir_p EGL_ROOT");
     mkdir_p(EGL_ROOT);
+    MARK24("7 mkdir_p EGL_ROMS");
     mkdir_p(EGL_ROMS);
+    MARK24("8 mkdir_p EGL_UPD");
     mkdir_p(EGL_UPD);
 
     /* Claim the service port BEFORE any cleanup or catalogue work. A second
@@ -7623,23 +7644,28 @@ int switchd_main(void) {
        job*.part files and sweep_archive_files() could delete an archive the
        live service had just downloaded and was about to unpack. A duplicate
        now exits here without touching anything. */
+    MARK24("9 int srv = socket ");
     int srv = socket(AF_INET, SOCK_STREAM, 0);
-    if (srv < 0) { slog("socket failed: %d", errno); return 1; }
+    if (srv < 0) { diag24("socket failed",errno); slog("socket failed: %d", errno); return 1; }
     int one = 1;
+    MARK24("10 setsockopt ");
     setsockopt(srv, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof sa);
     sa.sin_family = AF_INET;
     sa.sin_port = htons(SVC_PORT);
     sa.sin_addr.s_addr = htonl(INADDR_ANY);
+    MARK24("11 bind");
     if (bind(srv, (struct sockaddr*)&sa, sizeof sa) != 0) {
-        slog("bind 127.0.0.1:%d failed: %d - another service instance is already running, exiting", SVC_PORT, errno);
+        diag24("bind failed",errno); slog("bind 127.0.0.1:%d failed: %d - another service instance is already running, exiting", SVC_PORT, errno);
         close(srv);
         return 0;
     }
-    if (listen(srv, 32) != 0) { slog("listen failed: %d", errno); close(srv); return 1; }
+    MARK24("12 listen");
+    if (listen(srv, 32) != 0) { diag24("listen failed",errno); slog("listen failed: %d", errno); close(srv); return 1; }
 
-    #ifdef SWITCHD_INPROC
+MARK24("13 listening");
+        #ifdef SWITCHD_INPROC
     slog("switchd %s starting mode=internal", SVC_VERSION);
 #else
     slog("switchd %s starting mode=external", SVC_VERSION);
@@ -7647,15 +7673,23 @@ int switchd_main(void) {
 
     /* Only clean our own job slot after USB validation. */
     /* User destination folders are not a temporary download cache. */
+    MARK24("14 migrate_eglantine_layout ");
     migrate_eglantine_layout();
+    MARK24("15 cleanup_legacy_switchstore ");
     cleanup_legacy_switchstore();
+    MARK24("16 refresh_space ");
     refresh_space();
+    MARK24("17 curl_global_init ");
     curl_global_init(CURL_GLOBAL_DEFAULT);
+    MARK24("18 load_catalog ");
     load_catalog();
+    MARK24("19 load_library ");
     load_library();
+    MARK24("20 restore24 ");
     restore24();
     /* Bring back the release announced before a service restart so a prompt
        the app is still showing can be confirmed right away. */
+    MARK24("21 update_restore_pending");
     if (update_restore_pending()) slog("update: restored staged release %s from disk", g_upd_version);
     slog("listening on 127.0.0.1:%d", SVC_PORT);
 
@@ -7663,6 +7697,7 @@ int switchd_main(void) {
        flag, and without it they could slip past while the crawl thread has
        not been scheduled yet and verify during the crawl. */
     g_crawling = 1;
+    MARK24("22 pthread_t crawler; ");
     pthread_t crawler;
     if (pthread_create(&crawler, NULL, crawl_thread, NULL) != 0) slog("crawl thread failed");
     else pthread_detach(crawler);
@@ -7673,12 +7708,15 @@ int switchd_main(void) {
         else slog("verify thread %d failed", i);
     }
 
+    MARK24("23 pthread_t updt; ");
     pthread_t updt;
     if (pthread_create(&updt, NULL, update_loop_thread, NULL) == 0) pthread_detach(updt);
     else slog("update thread failed");
 
 
 
+    MARK24("24 ready accept loop");
+    int first24=1;
     for (;;) {
         struct sockaddr_in ca;
         socklen_t cl = sizeof ca;
@@ -7688,6 +7726,7 @@ int switchd_main(void) {
             usleep(100000);
             continue;
         }
+        if(first24){MARK24("25 first connection");first24=0;}
         pthread_t th;
         if (pthread_create(&th, NULL, conn_thread, (void*)(intptr_t)(ca.sin_addr.s_addr == htonl(INADDR_LOOPBACK) ? -cfd-1 : cfd)) == 0) pthread_detach(th);
         else close(cfd);
@@ -7696,5 +7735,10 @@ int switchd_main(void) {
 }
 
 #ifndef SWITCHD_INPROC
-int main(void) { return switchd_main(); }
+int main(void) {
+    MARK24("01 main");
+    int rc=switchd_main();
+    diag24("exit",rc);
+    return rc;
+}
 #endif
