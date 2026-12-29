@@ -1,4 +1,4 @@
-name: ActionMan dest16
+name: ActionMan dest17
 on:
   push:
     branches: [main]
@@ -72,12 +72,12 @@ jobs:
           cp "$BASE/PPSA99422/sce_module/libc.prx" dist/PPSA99422/sce_module/
           cp -r "$SRC/LICENSES" dist/
           strings dist/PPSA99422/switchd.elf | grep -F '/mnt/usb0/ActionMan-temp'
-          strings dist/PPSA99422/eboot.bin | grep '2.9.19-dest16'
-          strings dist/PPSA99422/switchd.elf | grep '2.9.19-dest16'
-          printf 'dest16: requiere USB0 para temporales en /mnt/usb0/ActionMan-temp. FileKeeper dual, cola de 32 MiB y bloques de 4 MiB. Ver disk14 y perf7. Conservar torbox.key.\n' > dist/LEEME.txt
-          (cd dist && zip -qr ../SwitchStore-2.9.19-dest16-PS5.zip PPSA99422 LICENSES LEEME.txt)
+          strings dist/PPSA99422/eboot.bin | grep '2.9.19-dest17'
+          strings dist/PPSA99422/switchd.elf | grep '2.9.19-dest17'
+          printf 'dest17: requiere USB0 para temporales en /mnt/usb0/ActionMan-temp. FileKeeper dual, cola de 32 MiB y bloques de 4 MiB. Ver disk14 y perf7. Conservar torbox.key.\n' > dist/LEEME.txt
+          (cd dist && zip -qr ../SwitchStore-2.9.19-dest17-PS5.zip PPSA99422 LICENSES LEEME.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: SwitchStore-2.9.19-dest16-PS5
-          path: SwitchStore-2.9.19-dest16-PS5.zip
+          name: SwitchStore-2.9.19-dest17-PS5
+          path: SwitchStore-2.9.19-dest17-PS5.zip
           if-no-files-found: error

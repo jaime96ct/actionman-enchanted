@@ -38,7 +38,7 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 
-#define SVC_VERSION "2.9.19-dest16"
+#define SVC_VERSION "2.9.19-dest17"
 #define ROMSLAB "https://romslab.com"
 #ifndef UPDATE_API_URL
 #define UPDATE_API_URL "https://api.github.com/repos/DoctorXGR/switch-store/releases/latest"
@@ -4502,7 +4502,7 @@ static int resolve_dlarchive(const char* share_url, volatile int* cancel, char* 
 /* ---- download with libcurl ---- */
 static int dl_file_magic_ok(const char *);
 #include "transfer7.h"
-/* dest16: tune only new file-transfer sockets, before the TCP handshake. */
+/* dest17: tune only new file-transfer sockets, before the TCP handshake. */
 static int receive_buffer11(void *user, curl_socket_t fd, curlsocktype purpose) {
     (void)user;
     if (purpose != CURLSOCKTYPE_IPCXN) return CURL_SOCKOPT_OK;
@@ -4757,6 +4757,7 @@ static void dl_body_snippet(const char* path, char* out, size_t cap) {
 }
 
 #include "ready10.h"
+#include "usb15.h"
 /* Completed archive paths are keyed by the exact source identity. The
    successful transfer's rename is the completion marker, not job%d.part. */
 static void download_name10(job_t *j,const char *safe,char *out,size_t cap) {
@@ -4771,7 +4772,7 @@ static int recover_ready10(job_t *j,char *saved,size_t cap) {
         char name[90],path[600];struct stat st;
         ready10_name(key,exts[i],name,sizeof name);
         snprintf(path,sizeof path,DL_DIR "/%s",name);
-        if(lstat(path,&st)==0 && S_ISREG(st.st_mode) && st.st_size>0 && dl_file_magic_ok(path)){
+        if(usb17_archive(path,&st) && dl_file_magic_ok(path)){
             snprintf(saved,cap,"%s",name);return 1;
         }
     }
@@ -4792,7 +4793,7 @@ static int download_to_file(job_t* j, const char* url, const char* fallback_name
     int doh_n = 0;
     int doh_tried = 0;
     int tried13=0;
-    if(via_tb)slog("TorBox: single transfer (dest16), buffered writes enabled");
+    if(via_tb)slog("TorBox: single transfer (dest17), buffered writes enabled");
     while (attempt < 8) {
         if (j->cancel) { snprintf(err, errcap, "cancelled"); return -1; }
         if (j->paused) {
@@ -5285,7 +5286,7 @@ static void tb_job_report(void *ctx, const char *msg) {
     pthread_mutex_unlock(&g_jobs_lock);
     slog("job %d: %s", j->id, msg);
 }
-#include "usb15.h"
+
 static void* job_thread_main(void* arg) {
     job_t* j = (job_t*)arg;
     int job_id = j->id;
@@ -5294,15 +5295,15 @@ static void* job_thread_main(void* arg) {
 
     /* Job IDs restart with the service. Only retries within THIS worker may
        reuse its partial; a new worker never inherits bytes from an old job. */
-    const char *usb_error=usb16_check("/mnt/usb0",DL_DIR,job_id);
+    const char *usb_error=usb17_check("/mnt/usb0",DL_DIR,job_id);
     if(usb_error){
         int code=errno;
         char msg[160];
         snprintf(msg,sizeof msg,"USB0: %s (errno %d)",usb_error,code);
-        slog("usb16 job=%d path=%s %s",job_id,DL_DIR,msg);
+        slog("usb17 job=%d path=%s %s",job_id,DL_DIR,msg);
         job_fail(j,msg);return NULL;
     }
-    slog("usb16 job=%d temp=%s write=ok",job_id,DL_DIR);
+    slog("usb17 job=%d temp=%s write=ok",job_id,DL_DIR);
     char stale_part[600];
     snprintf(stale_part, sizeof stale_part, DL_DIR "/job%d.part", job_id);
     int fresh = fresh_part(stale_part);
